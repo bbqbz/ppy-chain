@@ -1,0 +1,26 @@
+node_modules/
+.dev/
+dist/
+*.log
+.DS_Store
+
+# 本地生成的部署信息 / locally generated deployment files
+deployments/
+apps/web/public/deployments.json
+
+# 环境变量与密钥 / environment and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 运行时数据 / runtime data
+bridge-api/data/
+bridge-api/erc20-deploy.json
+bridge-api/mapped-tokens.json
+state.json
+classic-tokens.json
+vanity-used.json
+vanity-salts*.jsonl
+screenshots/
