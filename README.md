@@ -61,6 +61,13 @@ ML-DSA signatures cannot recover the public key, so the public key is included i
 | `test/` | Node test suite for the protocol, chain and candles. |
 | `docker-compose.yml` | Local multi-service setup with Docker Compose. |
 | `.env.example` | Environment variables template (no secrets). |
+| `official-site/` | Panpan Sheep (盘盘羊) official website frontend: home, mini game, airdrop tasks, short videos, docs and intro pages. |
+| `official-backend/` | Official website backend (Python `battle-server.py`, plus the earlier unused Node version). |
+| `deploy/` | Server deployment configs: nginx site config, systemd units, and the `ppy-credit.env` example (no real values). |
+| `tools/vanity777/` | CREATE2 launchpad factory / implementation deploy scripts and `7777` vanity salt tools. |
+| `web-dist-production/` | Production frontend build currently served by the live site. |
+| `live-server-source/` | Copies of the files from the full repository [bbqbz/ppy-fullstack](https://github.com/bbqbz/ppy-fullstack) that differ from the portable versions here (server paths in `bridge-api`, `package.json`, screenshot script, `ppy/README.md`, `.gitignore` files). |
+| `FULLSTACK-README.md` | README of the full repository bbqbz/ppy-fullstack. |
 
 ## Getting started
 
@@ -178,6 +185,13 @@ ML-DSA 签名无法恢复公钥，因此每笔交易都携带公钥。链 ID：`
 | `test/` | 协议、链和 K 线的测试。 |
 | `docker-compose.yml` | 使用 Docker Compose 的本地多服务配置。 |
 | `.env.example` | 环境变量模板（不含任何密钥）。 |
+| `official-site/` | 盘盘羊官网前端：首页、小游戏、空投任务、短视频、文档和介绍页。 |
+| `official-backend/` | 官网后端（Python `battle-server.py`，以及早期未使用的 Node 版本）。 |
+| `deploy/` | 服务器部署配置：nginx 站点配置、systemd 服务文件、`ppy-credit.env` 示例（不含真实值）。 |
+| `tools/vanity777/` | CREATE2 发射台工厂和实现合约的部署脚本，以及 `7777` 靓号 salt 工具。 |
+| `web-dist-production/` | 线上网站当前对外提供的前端生产构建。 |
+| `live-server-source/` | 全量仓库 [bbqbz/ppy-fullstack](https://github.com/bbqbz/ppy-fullstack) 中与本仓库可移植版本不同的文件副本（`bridge-api` 的服务器路径、`package.json`、截图脚本、`ppy/README.md`、`.gitignore`）。 |
+| `FULLSTACK-README.md` | 全量仓库 bbqbz/ppy-fullstack 的 README。 |
 
 ### 本地编译与运行
 
