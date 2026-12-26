@@ -1,30 +1,30 @@
-import { ml_dsa87 } from "@noble/post-quantum/ml-dsa"
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa"
 import { sha256 } from "@noble/hashes/sha2"
 import { shake256 } from "@noble/hashes/sha3"
 import { utf8ToBytes } from "@noble/hashes/utils"
 import { ethers } from "ethers"
 import { bytesToHex, concatBytes, hexToBytes } from "./bytes.ts"
 import { encodeMldsaTx, mldsaSigningHash, prefixedRaw, type UnsignedTx } from "./codec.ts"
-import { DESCRIPTOR, MLDSA87_PK_LEN, MLDSA87_SIG_LEN, SIGNING_CONTEXT } from "./constants.ts"
+import { DESCRIPTOR, MLDSA65_PK_LEN, MLDSA65_SIG_LEN, SIGNING_CONTEXT } from "./constants.ts"
 
 /**
- * PPY account cryptography: ML-DSA-87 (FIPS 204).
- * - public key 2592 bytes, signature 4627 bytes
+ * X Layer Post-Quantum account cryptography: ML-DSA-65 (NIST FIPS 204).
+ * - public key 1,952 bytes, signature 3,309 bytes
  * - address = SHAKE256(descriptor || pk)[:20]
  * - descriptor = [1, 0, 0]
- * - FIPS 204 context = "PPY"
+ * - FIPS 204 context = "XLAYER"
  * - wallet seed is 48 bytes; the keygen seed is SHA-256(seed)
  *
- * Lattice math comes from @noble/post-quantum. Signatures are deterministic (rnd = 0).
+ * Lattice math comes from @noble/post-quantum (ml_dsa65).
  */
 
-const signMl = ml_dsa87.sign as (
+const signMl = ml_dsa65.sign as (
   sk: Uint8Array,
   msg: Uint8Array,
   ctx?: Uint8Array,
 ) => Uint8Array
 
-const verifyMl = ml_dsa87.verify as (
+const verifyMl = ml_dsa65.verify as (
   pk: Uint8Array,
   msg: Uint8Array,
   sig: Uint8Array,
@@ -32,17 +32,17 @@ const verifyMl = ml_dsa87.verify as (
 ) => boolean
 
 export function devSeed(name: string): Uint8Array {
-  return shake256(utf8ToBytes(`ppy-devnet/v1/${name}`), { dkLen: 48 })
+  return shake256(utf8ToBytes(`xlayer-pq-devnet/v1/${name}`), { dkLen: 48 })
 }
 
 export function addressFromPublicKey(publicKey: Uint8Array): string {
-  if (publicKey.length !== MLDSA87_PK_LEN) throw new Error("public key length")
+  if (publicKey.length !== MLDSA65_PK_LEN) throw new Error("public key length")
   const digest = shake256(concatBytes(DESCRIPTOR, publicKey), { dkLen: 20 })
   return ethers.getAddress(bytesToHex(digest))
 }
 
 export function verifyMldsa(message: Uint8Array, signature: Uint8Array, publicKey: Uint8Array): boolean {
-  if (publicKey.length !== MLDSA87_PK_LEN || signature.length !== MLDSA87_SIG_LEN) return false
+  if (publicKey.length !== MLDSA65_PK_LEN || signature.length !== MLDSA65_SIG_LEN) return false
   return verifyMl(publicKey, message, signature, SIGNING_CONTEXT)
 }
 
@@ -62,7 +62,7 @@ export class MldsaWallet {
   static fromSeed(seed: Uint8Array): MldsaWallet {
     if (seed.length !== 48) throw new Error("wallet seed must be 48 bytes")
     const keySeed = sha256(seed)
-    const keys = ml_dsa87.keygen(keySeed)
+    const keys = ml_dsa65.keygen(keySeed)
     return new MldsaWallet(seed, keys.publicKey, keys.secretKey)
   }
 

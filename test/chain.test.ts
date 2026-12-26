@@ -8,7 +8,7 @@ import { mldsaSigningHash } from "../chain/src/codec.ts"
 import { MldsaWallet, verifyMldsa } from "../chain/src/keys.ts"
 import { rlpEncode } from "../chain/src/rlp.ts"
 import { startServer } from "../chain/src/server.ts"
-import { PPY_CHAIN_ID } from "../chain/src/constants.ts"
+import { XLAYER_CHAIN_ID } from "../chain/src/constants.ts"
 
 test("rlp matches ethereumjs and ML-DSA addresses are stable", () => {
   const sample = [hexToBytes("0x01"), new Uint8Array(), [], hexToBytes("0x010000")]
@@ -18,12 +18,12 @@ test("rlp matches ethereumjs and ML-DSA addresses are stable", () => {
   const alice = MldsaWallet.dev("alice")
   const again = MldsaWallet.dev("alice")
   assert.equal(alice.address, again.address)
-  assert.equal(alice.publicKey.length, 2592)
+  assert.equal(alice.publicKey.length, 1952)
   const message = new Uint8Array(32).fill(7)
   const sig = (alice as unknown as { secretKey: Uint8Array }).secretKey
   void sig
   const raw = alice.signTx({
-    chainId: BigInt(PPY_CHAIN_ID),
+    chainId: BigInt(XLAYER_CHAIN_ID),
     nonce: 0n,
     maxPriorityFeePerGas: 1n,
     maxFeePerGas: 2n,
@@ -34,7 +34,7 @@ test("rlp matches ethereumjs and ML-DSA addresses are stable", () => {
   })
   assert.equal(raw.slice(0, 4), "0xbb")
   const hash = mldsaSigningHash({
-    chainId: BigInt(PPY_CHAIN_ID),
+    chainId: BigInt(XLAYER_CHAIN_ID),
     nonce: 0n,
     maxPriorityFeePerGas: 1n,
     maxFeePerGas: 2n,
@@ -55,11 +55,11 @@ test("rlp matches ethereumjs and ML-DSA addresses are stable", () => {
     data: new Uint8Array(),
   })
   assert.notEqual(bytesToHex(hash), bytesToHex(other))
-  assert.equal(verifyMldsa(new Uint8Array(32), new Uint8Array(4627), alice.publicKey), false)
+  assert.equal(verifyMldsa(new Uint8Array(32), new Uint8Array(3309), alice.publicKey), false)
 })
 
-test("devnet produces blocks and accepts an ML-DSA transfer over JSON-RPC", async () => {
-  const chain = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 0 })
+test("devnet produces blocks and accepts an ML-DSA-65 transfer over JSON-RPC", async () => {
+  const chain = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 0 })
   const server = await startServer(chain, { port: 0 })
   try {
     assert.equal(chain.latestBlock().number, 0)
@@ -67,7 +67,7 @@ test("devnet produces blocks and accepts an ML-DSA transfer over JSON-RPC", asyn
     assert.equal(chain.latestBlock().number, 1)
     const provider = new ethers.JsonRpcProvider(server.url)
     const network = await provider.getNetwork()
-    assert.equal(Number(network.chainId), PPY_CHAIN_ID)
+    assert.equal(Number(network.chainId), XLAYER_CHAIN_ID)
     const alice = chain.devs.find((dev) => dev.name === "alice")!
     const bob = chain.devs.find((dev) => dev.name === "bob")!
     const before = await provider.getBalance(alice.address)
@@ -98,7 +98,7 @@ test("devnet produces blocks and accepts an ML-DSA transfer over JSON-RPC", asyn
 
 test("a long pause keeps transaction ages aligned with their blocks", async () => {
   const start = Math.floor(Date.now() / 1000) - 100 * 3600
-  const chain = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 2000, genesisTime: start })
+  const chain = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 2000, genesisTime: start })
   try {
     const alice = chain.devs.find((dev) => dev.name === "alice")!
     const bob = chain.devs.find((dev) => dev.name === "bob")!
@@ -113,6 +113,72 @@ test("a long pause keeps transaction ages aligned with their blocks", async () =
     assert.equal(chain.blocks[included.blockNumber].timestamp - chain.blocks[0].timestamp, span)
     assert.equal(included.blockHash, chain.blocks[included.blockNumber].hash)
     assert.ok(now - chain.blocks[included.blockNumber].timestamp < 120)
+  } finally {
+    chain.stop()
+  }
+})
+
+test("X Layer node rejects tampered ML-DSA-65 signature, rejects secp256k1 tx, and serves verifiable xlayer_getPqProof", async () => {
+  const chain = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 0 })
+  try {
+    const alice = MldsaWallet.dev("alice")
+    const bob = MldsaWallet.dev("bob")
+
+    // 1. Valid ML-DSA-65 signed raw tx succeeds & passes xlayer_getPqProof
+    const validRaw = alice.signTx({
+      chainId: BigInt(XLAYER_CHAIN_ID),
+      nonce: 0n,
+      maxPriorityFeePerGas: 1_000_000_000n,
+      maxFeePerGas: 2_000_000_000n,
+      gasLimit: 21_000n,
+      to: bob.address,
+      value: ethers.parseEther("1"),
+      data: new Uint8Array(),
+    })
+    const hash = await chain.applyRawNow(validRaw)
+    const proof = await chain.rpc("xlayer_getPqProof", [hash]) as {
+      isPostQuantum: boolean
+      publicKey: string
+      publicKeyBytes: number
+      signature: string
+      signatureBytes: number
+      signingHash: string
+      derivedAddress: string
+      nodeVerified: boolean
+    }
+    assert.equal(proof.isPostQuantum, true)
+    assert.equal(proof.publicKeyBytes, 1952)
+    assert.equal(proof.signatureBytes, 3309)
+    assert.equal(proof.nodeVerified, true)
+    assert.equal(proof.derivedAddress.toLowerCase(), alice.address.toLowerCase())
+    const pkBytes = hexToBytes(proof.publicKey)
+    const sigBytes = hexToBytes(proof.signature)
+    const msgBytes = hexToBytes(proof.signingHash)
+    assert.equal(verifyMldsa(msgBytes, sigBytes, pkBytes), true)
+
+    // 2. Flip 1 bit in signature -> independent verifyMldsa & node both REJECT
+    const badSig = new Uint8Array(sigBytes)
+    badSig[badSig.length - 1] ^= 0x01
+    assert.equal(verifyMldsa(msgBytes, badSig, pkBytes), false)
+
+    const validRawBytes = hexToBytes(validRaw)
+    const tamperedBytes = new Uint8Array(validRawBytes)
+    tamperedBytes[tamperedBytes.length - 1] ^= 0x01
+    await assert.rejects(chain.applyRawNow(bytesToHex(tamperedBytes)), /invalid ML-DSA-65 signature/)
+
+    // 3. Classical secp256k1 EIP-1559 tx -> X Layer PQ node REJECTS
+    const secpWallet = ethers.Wallet.createRandom()
+    const secpRaw = await secpWallet.signTransaction({
+      type: 2,
+      chainId: XLAYER_CHAIN_ID,
+      nonce: 0,
+      maxPriorityFeePerGas: 1_000_000_000n,
+      maxFeePerGas: 2_000_000_000n,
+      gasLimit: 21_000n,
+      to: bob.address,
+      value: 1n,
+    })
+    await assert.rejects(chain.applyRawNow(secpRaw))
   } finally {
     chain.stop()
   }

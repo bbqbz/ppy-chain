@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ethers } from "ethers"
 import { Chain } from "../chain/src/chain.ts"
-import { BSC_CHAIN_ID, PPY_CHAIN_ID } from "../chain/src/constants.ts"
+import { BSC_CHAIN_ID, XLAYER_CHAIN_ID } from "../chain/src/constants.ts"
 import { artifacts } from "../contracts/compile.ts"
 import { relayOnce } from "../relayer/src/relay.ts"
 import { startServer } from "../chain/src/server.ts"
@@ -36,7 +36,7 @@ async function read(chain: Chain, to: string, abi: ethers.InterfaceAbi, method: 
 }
 
 test("contract deploy, call, and logs round-trip", async () => {
-  const chain = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 0 })
+  const chain = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 0 })
   const alice = chain.devs.find((dev) => dev.name === "alice")!
   const store = await deploy(chain, alice.address, "Store")
   await send(chain, alice.address, store, compiled.Store.abi, "set", [42n])
@@ -51,7 +51,7 @@ test("contract deploy, call, and logs round-trip", async () => {
 
 test("BSC BNB locks, mints bBNB, burns, and releases", async () => {
   const bsc = await Chain.create({ mode: "secp", chainId: BSC_CHAIN_ID, blockMs: 0 })
-  const ppy = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 0 })
+  const ppy = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 0 })
   const bscServer = await startServer(bsc, { port: 0 })
   const ppyServer = await startServer(ppy, { port: 0 })
   try {
@@ -117,10 +117,12 @@ async function findSalt7777(chain: Chain, factory: string): Promise<string> {
 }
 
 test("launchpad creates a meme, trades the curve, and graduates into the pool", async () => {
-  const chain = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 0 })
+  const chain = await Chain.create({ mode: "mldsa", chainId: XLAYER_CHAIN_ID, blockMs: 0 })
   const alice = chain.devs.find((dev) => dev.name === "alice")!
   const threshold = ethers.parseEther("10")
   const factory = await deploy(chain, alice.address, "LaunchFactory", [threshold])
+  const memeImpl = await deploy(chain, alice.address, "MemeToken", [factory])
+  await send(chain, alice.address, factory, compiled.LaunchFactory.abi, "setImplementation", [memeImpl])
   const created = await send(chain, alice.address, factory, compiled.LaunchFactory.abi, "createToken", [
     "量子狗",
     "ROAST",

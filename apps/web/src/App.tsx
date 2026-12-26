@@ -1,72 +1,51 @@
-import { useEffect, useState } from "react"
+import "./theme.css"
+import { AppShell } from "./AppShell"
 import { Bridge } from "./bridge"
 import { Explorer } from "./explorer"
 import { Launchpad } from "./launchpad"
-import { devAccounts, loadDeployment, short, type Deployment } from "./net"
+import { Overview } from "./Overview"
+import { RouterProvider, useRouter } from "./router"
+import { VideoPage } from "./Video"
+import { WalletProvider, useWallet } from "./walletContext"
 
-export type Wallet = { ppyAddress: string; ppySeed: string; bscAddress: string; bscKey: string }
+function Pages() {
+  const { path } = useRouter()
+  const { deployment, deployError, lang } = useWallet()
 
-function usePath() {
-  const [path, setPath] = useState(location.pathname)
-  useEffect(() => {
-    const onPop = () => setPath(location.pathname)
-    window.addEventListener("popstate", onPop)
-    return () => window.removeEventListener("popstate", onPop)
-  }, [])
-  return path
-}
-
-export function useChainApp() {
-  const [deployment, setDeployment] = useState<Deployment | null>(null)
-  const [wallet, setWallet] = useState<Wallet | null>(null)
-  const [error, setError] = useState("")
-  useEffect(() => {
-    loadDeployment().then(setDeployment).catch(() => setError("部署信息还没就绪"))
-  }, [])
-  async function connect() {
-    if (!deployment) return
-    const [ppy, bsc] = await Promise.all([devAccounts(deployment.ppyRpc), devAccounts(deployment.bscRpc)])
-    const alicePpy = ppy.find((account) => account.name === "alice")
-    const aliceBsc = bsc.find((account) => account.name === "alice")
-    if (!alicePpy?.seedHex || !aliceBsc?.privateKey) throw new Error("dev account")
-    setWallet({
-      ppyAddress: alicePpy.address,
-      ppySeed: alicePpy.seedHex,
-      bscAddress: aliceBsc.address,
-      bscKey: aliceBsc.privateKey,
-    })
+  if (path.startsWith("/video")) {
+    return <VideoPage />
   }
-  return { deployment, wallet, error, connect, disconnect: () => setWallet(null) }
+
+  if (!deployment) {
+    return (
+      <div className="panel panel-pad">
+        <h2 style={{ marginTop: 0 }}>{lang === "zh" ? "正在连接本地 X Layer 抗量子节点…" : "Connecting to local X Layer PQ node…"}</h2>
+        <p className="muted" style={{ marginBottom: 0 }}>{deployError || (lang === "zh" ? "正在读取部署配置 deployments.json" : "Loading deployments.json")}</p>
+      </div>
+    )
+  }
+
+  if (path.startsWith("/launch")) {
+    const token = path.startsWith("/launch/") ? decodeURIComponent(path.slice("/launch/".length)) : undefined
+    return <Launchpad token={token || undefined} />
+  }
+  if (path.startsWith("/bridge")) {
+    return <Bridge />
+  }
+  if (path.startsWith("/explorer")) {
+    return <Explorer route={path} />
+  }
+  return <Overview />
 }
 
 export function App() {
-  const path = usePath()
-  if (path.startsWith("/explorer")) return <ExplorerPage path={path} />
-  if (path.startsWith("/bridge")) return <BridgePage />
-  if (path.startsWith("/launch")) return <LaunchPage path={path} />
-  return <GoExplorer />
-}
-
-function GoExplorer() {
-  useEffect(() => { location.replace("/explorer") }, [])
-  return null
-}
-
-function ExplorerPage({ path }: { path: string }) {
-  const app = useChainApp()
-  if (!app.deployment) return <p className="ex-root" style={{ padding: 24 }}>{app.error || "…"}</p>
-  return <Explorer lang="zh" deployment={app.deployment} route={path} go={(next) => { location.href = next }} />
-}
-
-function BridgePage() {
-  const app = useChainApp()
-  if (!app.deployment) return <p className="br-root" style={{ padding: 24 }}>{app.error || "…"}</p>
-  return <Bridge lang="zh" deployment={app.deployment} wallet={app.wallet} connect={app.connect} disconnect={app.disconnect} address={app.wallet ? short(app.wallet.ppyAddress) : ""} />
-}
-
-function LaunchPage({ path }: { path: string }) {
-  const app = useChainApp()
-  const token = path.startsWith("/launch/") ? decodeURIComponent(path.slice("/launch/".length)) : undefined
-  if (!app.deployment) return <p className="lp-root" style={{ padding: 24 }}>{app.error || "…"}</p>
-  return <Launchpad lang="zh" deployment={app.deployment} wallet={app.wallet} token={token} connect={app.connect} disconnect={app.disconnect} address={app.wallet ? short(app.wallet.ppyAddress) : ""} />
+  return (
+    <RouterProvider>
+      <WalletProvider>
+        <AppShell>
+          <Pages />
+        </AppShell>
+      </WalletProvider>
+    </RouterProvider>
+  )
 }

@@ -2,8 +2,8 @@ import { keccak_256 } from "@noble/hashes/sha3"
 import { bytesToHex, concatBytes, hexToBytes } from "./bytes.ts"
 import {
   DESCRIPTOR,
-  MLDSA87_PK_LEN,
-  MLDSA87_SIG_LEN,
+  MLDSA65_PK_LEN,
+  MLDSA65_SIG_LEN,
   SIGNING_PREFIX,
   TX_TYPE_MLDSA,
 } from "./constants.ts"
@@ -73,8 +73,8 @@ export function mldsaSigningHash(tx: UnsignedTx): Uint8Array {
 }
 
 export function encodeMldsaTx(tx: SignedMldsaTx | (UnsignedTx & { publicKey: Uint8Array; signature: Uint8Array })): Uint8Array {
-  if (tx.publicKey.length !== MLDSA87_PK_LEN) throw new Error("public key length")
-  if (tx.signature.length !== MLDSA87_SIG_LEN) throw new Error("signature length")
+  if (tx.publicKey.length !== MLDSA65_PK_LEN) throw new Error("public key length")
+  if (tx.signature.length !== MLDSA65_SIG_LEN) throw new Error("signature length")
   const fields: RlpItem[] = [
     ...hashFields(tx),
     tx.publicKey,
@@ -99,7 +99,7 @@ export function decodeMldsaTx(raw: Uint8Array): SignedMldsaTx {
   if (!Array.isArray(access) || access.length !== 0) throw new Error("access list is not supported")
   const descriptor = asBytes(list[9])
   if (descriptor.length !== 3 || descriptor[0] !== 1 || descriptor[1] !== 0 || descriptor[2] !== 0) {
-    throw new Error("descriptor must be ML-DSA-87 [1,0,0]")
+    throw new Error("descriptor must be ML-DSA-65 [1,0,0]")
   }
   const extra = asBytes(list[10])
   if (extra.length !== 0) throw new Error("extraParams must be empty")
@@ -107,8 +107,8 @@ export function decodeMldsaTx(raw: Uint8Array): SignedMldsaTx {
   if (toBytes.length !== 0 && toBytes.length !== 20) throw new Error("bad to address")
   const publicKey = asBytes(list[11])
   const signature = asBytes(list[12])
-  if (publicKey.length !== MLDSA87_PK_LEN) throw new Error("public key length")
-  if (signature.length !== MLDSA87_SIG_LEN) throw new Error("signature length")
+  if (publicKey.length !== MLDSA65_PK_LEN) throw new Error("public key length")
+  if (signature.length !== MLDSA65_SIG_LEN) throw new Error("signature length")
   const tx: SignedMldsaTx = {
     chainId: asBigint(list[0]),
     nonce: asBigint(list[1]),

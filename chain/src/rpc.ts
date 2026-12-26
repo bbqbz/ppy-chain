@@ -1,6 +1,9 @@
 import { ethers } from "ethers"
+import { keccak_256 } from "@noble/hashes/sha3"
 import { bytesToHex, hexQty, hexToBytes, pad32, parseQty } from "./bytes.ts"
-import { BLOCK_GAS_LIMIT, DEFAULT_MAX_FEE, ZERO_HASH } from "./constants.ts"
+import { decodeMldsaTx, mldsaSigningHash } from "./codec.ts"
+import { BLOCK_GAS_LIMIT, DEFAULT_MAX_FEE, MLDSA65_PK_LEN, MLDSA65_SIG_LEN, ZERO_HASH } from "./constants.ts"
+import { addressFromPublicKey, verifyMldsa } from "./keys.ts"
 import type { Chain, StoredBlock, StoredLog, StoredTx } from "./chain.ts"
 
 const DUMMY_R = "0x" + "11".repeat(32)
@@ -11,7 +14,7 @@ export async function dispatchRpc(chain: Chain, method: string, params: unknown[
   switch (method) {
     case "web3_clientVersion":
       return chain.mode === "mldsa"
-        ? "ppy-devnet/0.1.0/ml-dsa-87"
+        ? "xlayer-pq-devnet/0.1.0/ml-dsa-65"
         : "bsc-devnet/0.1.0/secp256k1"
     case "net_version":
       return String(chain.chainId)
@@ -64,10 +67,13 @@ export async function dispatchRpc(chain: Chain, method: string, params: unknown[
         chainId: chain.chainId,
         symbol: chain.symbol,
         mode: chain.mode,
-        signature: chain.mode === "mldsa" ? "ML-DSA-87" : "secp256k1",
-        consensus: "single-node dev seal",
-        cryptography: chain.mode === "mldsa" ? "ML-DSA-87 (FIPS 204), 20-byte account address" : "secp256k1",
+        signature: chain.mode === "mldsa" ? "ML-DSA-65" : "secp256k1",
+        backupSignature: chain.mode === "mldsa" ? "SLH-DSA (FIPS 205)" : null,
+        consensus: "X Layer local PQ devnet",
+        cryptography: chain.mode === "mldsa" ? "X Layer ML-DSA-65 (FIPS 204), PK 1952B, SIG 3309B, 20-byte SHAKE256 address" : "secp256k1",
       }
+    case "xlayer_getPqProof":
+      return pqProofView(chain, String(params[0] ?? ""))
     case "ppy_devAccounts":
       return {
         warning: "本地开发网密钥是公开的，不能用于任何有价值的网络。",
@@ -365,6 +371,41 @@ async function tokenView(chain: Chain, addr: string) {
     decimals: meta?.decimals ?? 18,
     totalSupply,
     holders,
+  }
+}
+
+function pqProofView(chain: Chain, hash: string) {
+  const tx = findTx(chain, hash)
+  if (!tx) return null
+  if (chain.mode !== "mldsa" || !tx.raw || !tx.raw.toLowerCase().startsWith("0xbb")) {
+    return {
+      hash: tx.hash,
+      isPostQuantum: false,
+      algorithm: tx.type === 0 ? "SYSTEM" : "ECDSA",
+    }
+  }
+  const decoded = decodeMldsaTx(hexToBytes(tx.raw))
+  const signingHash = mldsaSigningHash(decoded)
+  const nodeVerified = verifyMldsa(signingHash, decoded.signature, decoded.publicKey)
+  const derivedAddress = addressFromPublicKey(decoded.publicKey)
+  const publicKeyHash = bytesToHex(keccak_256(decoded.publicKey))
+  return {
+    hash: tx.hash,
+    isPostQuantum: true,
+    network: "X Layer",
+    chainId: chain.chainId,
+    algorithm: "ML-DSA-65",
+    standard: "NIST FIPS 204",
+    envelope: "0xbb",
+    context: "XLAYER",
+    publicKey: bytesToHex(decoded.publicKey),
+    publicKeyBytes: MLDSA65_PK_LEN,
+    publicKeyHash,
+    signature: bytesToHex(decoded.signature),
+    signatureBytes: MLDSA65_SIG_LEN,
+    signingHash: bytesToHex(signingHash),
+    derivedAddress,
+    nodeVerified,
   }
 }
 

@@ -55,6 +55,13 @@ const bbnb = bbnbRc.contractAddress!
 const factory = factoryRc.contractAddress!
 
 const factoryIface = new ethers.Interface(compiled.LaunchFactory.abi)
+const memeImplRc = await sendPpy(ppyRpc, ppyDeployer, {
+  data: deployData("MemeToken", [factory]),
+})
+await sendPpy(ppyRpc, ppyDeployer, {
+  to: factory,
+  data: factoryIface.encodeFunctionData("setImplementation", [memeImplRc.contractAddress!]),
+})
 const tokenIface = new ethers.Interface(compiled.MemeToken.abi)
 const ppyBob = MldsaWallet.dev("bob")
 const ppyProvider = new ethers.JsonRpcProvider(ppyRpc)
@@ -65,14 +72,18 @@ function icon(letter: string, color: string): string {
   return "data:image/svg+xml," + encodeURIComponent(svg)
 }
 
-// Find a CREATE2 salt so the token address ends in 7777 (required by LaunchFactory).
+// Find a fresh CREATE2 salt so each token address ends in 7777 (required by LaunchFactory).
+let saltCursor = 0
 async function findSalt7777(): Promise<string> {
   const raw = await ppyProvider.call({ to: factory, data: factoryIface.encodeFunctionData("cloneInitCodeHash", []) })
   const initHash = factoryIface.decodeFunctionResult("cloneInitCodeHash", raw)[0] as string
-  for (let i = 0; ; i++) {
-    const salt = ethers.zeroPadValue(ethers.toBeHex(i), 32)
+  for (; ; saltCursor++) {
+    const salt = ethers.zeroPadValue(ethers.toBeHex(saltCursor), 32)
     const predicted = ethers.getCreate2Address(factory, salt, initHash)
-    if (predicted.toLowerCase().endsWith("7777")) return salt
+    if (predicted.toLowerCase().endsWith("7777")) {
+      saltCursor++
+      return salt
+    }
   }
 }
 
@@ -121,7 +132,7 @@ const start = now - 48 * 3600
 await setClock(start)
 
 const specs = [
-  { name: "PPY示例币", symbol: "ROAST", description: "两天里来回成交，用来看 K 线。", color: "#c2410c", buy: 0.22, sellEvery: 2, bursts: 16 },
+  { name: "X Layer 示例币", symbol: "ROAST", description: "X Layer ML-DSA-65 抗量子联合曲线演示代币，用于测试 K 线与双端验签。", color: "#c2410c", buy: 0.22, sellEvery: 2, bursts: 16 },
   { name: "热油锅", symbol: "WOK", description: "成交来回较多。", color: "#ea580c", buy: 0.28, sellEvery: 2, bursts: 14 },
   { name: "蜜汁翅", symbol: "WING", description: "进度停在中段。", color: "#d97706", buy: 0.35, sellEvery: 4, bursts: 12 },
   { name: "辣椒猫", symbol: "CHILI", description: "快要毕业。", color: "#dc2626", buy: 0.4, sellEvery: 5, bursts: 12 },
@@ -184,9 +195,9 @@ const sample = tokens.get("ROAST") ?? null
 const deployment = {
   ppyRpc,
   bscRpc,
-  ppyChainId: 323820,
+  ppyChainId: 196,
   bscChainId: 97,
-  ppySymbol: "PPY",
+  ppySymbol: "OKB",
   bscSymbol: "BNB",
   wrappedSymbol: "bBNB",
   lock,

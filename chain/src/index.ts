@@ -11,7 +11,7 @@ function flag(name: string, fallback: string): string {
 
 const mode = flag("mode", "mldsa") as ChainMode
 if (mode !== "mldsa" && mode !== "secp") throw new Error("--mode must be mldsa or secp")
-const chainId = Number(flag("chain-id", mode === "mldsa" ? "323820" : "97"))
+const chainId = Number(flag("chain-id", mode === "mldsa" ? "196" : "97"))
 const port = Number(flag("port", mode === "mldsa" ? "8545" : "8546"))
 const host = flag("host", "127.0.0.1")
 const blockMs = Number(flag("block-ms", "2000"))
@@ -26,7 +26,7 @@ if (claimsFile && mode === "mldsa") {
 }
 const server = await startServer(chain, { port, host })
 console.log(`${chain.name}  http://${host}:${server.port}  chainId=${chain.chainId}  ${chain.symbol}`)
-console.log(`signature=${chain.mode === "mldsa" ? "ML-DSA-87" : "secp256k1"}  consensus=dev-seal`)
+console.log(`signature=${chain.mode === "mldsa" ? "ML-DSA-65 (X Layer FIPS 204)" : "secp256k1"}  consensus=dev-seal`)
 for (const dev of chain.devs) console.log(`  ${dev.name.padEnd(10)} ${dev.address}`)
 console.log("开发账户密钥可通过 ppy_devAccounts 读取，仅限本地开发网。")
 

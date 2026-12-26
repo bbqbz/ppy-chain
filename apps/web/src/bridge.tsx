@@ -1,229 +1,68 @@
-import { ProductNav } from "./products"
 import { useEffect, useState } from "react"
 import { ethers } from "ethers"
-import type { Lang } from "./i18n"
-import { importPqSeed, markPqSaved, pqFor, pqSaved as readPqSaved } from "./pqaccount"
 import { friendlyError } from "./errmsg"
-import { bbnbAbi, ether, lockAbi, rpc, sendPpy, sendBsc, type Deployment } from "./net"
-import { connectWithQr, disconnectRemoteWallet, hasInjectedWallet, isRemoteWallet, restoreRemoteWallet, walletProvider } from "./qrconnect"
-import "./bridge.css"
-
-type Wallet = { ppyAddress: string; ppySeed: string; bscAddress: string; bscKey: string }
-type PqAccount = { address: string; seed: string }
-
+import { bbnbAbi, ether, lockAbi, rpc, sendBsc, sendPpy } from "./net"
+import { walletProvider } from "./qrconnect"
+import { Link } from "./router"
+import { useWallet } from "./walletContext"
 
 const API = "/ppy-bridge-api"
 
-export function Bridge(props: { lang: Lang; deployment: Deployment; wallet: Wallet | null; connect: () => Promise<void>; disconnect: () => void; address: string }) {
-  const { lang, deployment, wallet, connect, disconnect, address } = props
-  const zh = lang === "zh"
+type TokenInfo = {
+  ca: string
+  found: boolean
+  source: "bsc-devnet" | "bsc-mainnet" | null
+  bridgeable: boolean
+  name?: string
+  symbol?: string
+  decimals: number
+  mapped?: string | null
+  mappedSymbol?: string | null
+  note?: string
+}
+
+async function waitFor<T>(read: () => Promise<T | null>, tries = 40): Promise<T> {
+  for (let i = 0; i < tries; i++) {
+    const value = await read()
+    if (value !== null) return value
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  throw new Error("timeout")
+}
+
+export function Bridge() {
+  const w = useWallet()
+  const zh = w.lang === "zh"
+  const deployment = w.deployment!
+  const nativeSymbol = deployment.ppySymbol || "OKB"
+
+  const [asset, setAsset] = useState<"bnb" | "erc20">("bnb")
   const [flip, setFlip] = useState(false)
   const [amount, setAmount] = useState("0.1")
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(0)
-  const [message, setMessage] = useState("")
-  const [error, setError] = useState("")
-  const [balances, setBalances] = useState({ bnb: 0n, bbnb: 0n })
-  const [injected, setInjected] = useState("")
-  // Restore a QR connection (browser without extension) after reload.
-  useEffect(() => {
-    if (hasInjectedWallet()) return
-    restoreRemoteWallet().then((account) => { if (account) setInjected(account) }).catch(() => undefined)
-  }, [])
-  const [walletNote, setWalletNote] = useState("")
-  const [pq, setPq] = useState<PqAccount | null>(null)
-  const [pqBalances, setPqBalances] = useState({ bbnb: 0n, ppy: 0n })
-  const [links, setLinks] = useState<{ ppy?: string; lockTx?: string; mintTx?: string; burnTx?: string; mapped?: string }>({})
-  const [asset, setAsset] = useState<"bnb" | "erc20">("bnb")
+  const [okMsg, setOkMsg] = useState("")
+  const [err, setErr] = useState("")
+  const [links, setLinks] = useState<{ ppy?: string; mintTx?: string; burnTx?: string; mapped?: string }>({})
+
   const [ca, setCa] = useState("")
+  const [demoToken, setDemoToken] = useState<string>("")
   const [tokenInfo, setTokenInfo] = useState<TokenInfo | null>(null)
   const [tokenLoading, setTokenLoading] = useState(false)
   const [tokenError, setTokenError] = useState("")
   const [mappedBal, setMappedBal] = useState<bigint | null>(null)
-  const erc20 = asset === "erc20"
-  const [limits, setLimits] = useState<{ remaining: string; maxPerTx: string; maxPerWallet: string } | null>(null)
-  const [pqSaved, setPqSaved] = useState(false)
-  const [pqNew, setPqNew] = useState(false)
-  const [saveOpen, setSaveOpen] = useState(false)
-  const [checked, setChecked] = useState(false)
-  const [importOpen, setImportOpen] = useState(false)
-  const [importValue, setImportValue] = useState("")
-  const [importError, setImportError] = useState("")
-  const [importNote, setImportNote] = useState("")
-  const [copied, setCopied] = useState("")
+
   const fromBsc = !flip
+  const erc20 = asset === "erc20"
 
-  function provider() {
-    // Browser extension first; otherwise a wallet connected by QR code (no extension installed).
-    return walletProvider() as EthereumProvider | undefined
-  }
-
-  function applyPq(account: string) {
-    const next = pqFor(account)
-    const saved = readPqSaved(account)
-    setPq({ address: next.address, seed: next.seed })
-    setPqNew(next.created)
-    setPqSaved(saved)
-    setChecked(false)
-    setImportNote("")
-    setImportError("")
-    setImportValue("")
-    setImportOpen(false)
-    // Not yet confirmed saved: show the private key and ask the user to save it before bridging.
-    setSaveOpen(!saved)
-  }
-
-  async function copyText(text: string, which: string) {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(which)
-      setTimeout(() => setCopied(""), 2000)
-    } catch {
-      setCopied("")
-    }
-  }
-
-  function confirmSaved() {
-    if (!injected || !pq || !checked) return
-    markPqSaved(injected)
-    setPqSaved(true)
-    setSaveOpen(false)
-    setError("")
-  }
-
-  function importPq() {
-    if (!injected) return
-    let restored: { address: string; seed: string }
-    try {
-      restored = importPqSeed(injected, importValue)
-    } catch (reason) {
-      setImportError(friendlyError(reason, zh, "bridge"))
-      setImportNote("")
-      return
-    }
-    setPq({ address: restored.address, seed: restored.seed })
-    setPqSaved(true)
-    setPqNew(false)
-    setImportError("")
-    setImportValue("")
-    setImportOpen(false)
-    setSaveOpen(false)
-    setImportNote((zh ? "已导入，恢复出的 PPY 抗量子地址：" : "Imported. Restored address: ") + restored.address)
-    setError("")
-  }
-
-  async function connectInjected() {
-    let ethereum = provider()
-    if (!ethereum && !hasInjectedWallet()) {
-      // No extension: connect by scanning a QR code with a mobile wallet.
-      setError("")
-      try {
-        await connectWithQr(zh)
-        ethereum = provider()
-      } catch (reason) {
-        if ((reason as { code?: number }).code !== 4001) setError(friendlyError(reason, zh, "bridge"))
-        return
-      }
-    }
-    if (!ethereum) {
-      setError(zh ? "没有检测到加密钱包，请先安装 MetaMask 等浏览器钱包。" : "No crypto wallet detected. Install MetaMask or another browser wallet.")
-      return
-    }
-    setError("")
-    setWalletNote("")
-    try {
-      const accounts = await ethereum.request({ method: "eth_requestAccounts" }) as string[]
-      const account = accounts?.[0] || ""
-      if (!account) throw new Error(zh ? "钱包没有返回地址" : "Wallet returned no address")
-      setInjected(account)
-      applyPq(account)
-      disconnect()
-    } catch (reason) {
-      setError(friendlyError(reason, zh, "bridge"))
-    }
-  }
-
-  async function addPpyNetwork() {
-    const ethereum = provider()
-    if (!ethereum) {
-      setError(zh ? "没有检测到加密钱包，请先安装 MetaMask 等浏览器钱包。" : "No crypto wallet detected.")
-      return
-    }
-    if (!injected) {
-      setError(zh ? "请先连接加密钱包" : "Connect a crypto wallet first")
-      return
-    }
-    const params = {
-      chainId: "0x4f0ec",
-      chainName: "PPY",
-      nativeCurrency: { name: "PPY", symbol: "PPY", decimals: 18 },
-      rpcUrls: ["https://ppy.pw/ppy-rpc"],
-      blockExplorerUrls: ["https://ppy.pw/explorer"],
-    }
-    setError("")
-    setWalletNote("")
-    try {
-      await ethereum.request({ method: "wallet_addEthereumChain", params: [params] })
-      setWalletNote(zh ? "已请求添加 PPY 网络" : "Requested adding the PPY network")
-    } catch (reason) {
-      const code = (reason as { code?: number }).code
-      if (code === 4001) {
-        setError(zh ? "已取消添加 PPY 网络" : "Adding the PPY network was cancelled")
-        return
-      }
-      try {
-        await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x4f0ec" }] })
-        setWalletNote(zh ? "已切换到 PPY 网络" : "Switched to the PPY network")
-      } catch (switchReason) {
-        setError(friendlyError(switchReason, zh, "bridge"))
-      }
-    }
-  }
-
-  function disconnectInjected() {
-    if (isRemoteWallet()) disconnectRemoteWallet().catch(() => undefined)
-    setInjected("")
-    setPq(null)
-    setSaveOpen(false)
-    setImportOpen(false)
-    setImportNote("")
-    setPqSaved(false)
-    setWalletNote("")
-    setLinks({})
-    disconnect()
-  }
-
-  async function loadBalances() {
-    if (!wallet) return
-    const bnb = BigInt(await rpc(deployment.bscRpc, "eth_getBalance", [wallet.bscAddress, "latest"]))
-    const data = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [wallet.ppyAddress])
-    const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: deployment.bbnb, data }, "latest"])
-    setBalances({ bnb, bbnb: BigInt(raw) })
-  }
-
-  async function loadPq() {
-    if (!pq) return
-    const data = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [pq.address])
-    const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: deployment.bbnb, data }, "latest"])
-    const ppy = BigInt(await rpc(deployment.ppyRpc, "eth_getBalance", [pq.address, "latest"]))
-    setPqBalances({ bbnb: BigInt(raw), ppy })
-  }
-
-  async function loadLimits() {
-    if (!injected) return
-    try {
-      const res = await fetch(`${API}/limits?wallet=${encodeURIComponent(injected)}`)
-      if (res.ok) setLimits(await res.json())
-    } catch { /* ignore */ }
-  }
-
-  useEffect(() => { loadBalances().catch(() => undefined) }, [wallet, deployment])
   useEffect(() => {
-    loadPq().catch(() => undefined)
-    loadLimits().catch(() => undefined)
-    const timer = setInterval(() => loadPq().catch(() => undefined), 6000)
-    return () => clearInterval(timer)
-  }, [pq, injected, deployment])
+    fetch(`${API}/mapped`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.testToken) setDemoToken(String(json.testToken))
+      })
+      .catch(() => undefined)
+  }, [])
 
   async function api(path: string, body?: unknown) {
     const res = await fetch(API + path, body === undefined ? undefined : {
@@ -248,11 +87,15 @@ export function Bridge(props: { lang: Lang; deployment: Deployment; wallet: Wall
     }
     setTokenLoading(true)
     try {
-      const res = await fetch(API + "/token?ca=" + encodeURIComponent(text))
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || "查询失败")
-      setTokenInfo(json)
-      if (!json.found) setTokenError(json.note || (zh ? "不是可用的代币合约" : "Not a token contract"))
+      const info = await api(`/token?ca=${encodeURIComponent(text)}`) as TokenInfo
+      setTokenInfo(info)
+      if (!info.found) {
+        setTokenError(info.note || (zh ? "未在 BSC 上找到该合约" : "Token not found"))
+      } else if (info.mapped && w.activePpyAddress) {
+        const call = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [w.activePpyAddress])
+        const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: info.mapped, data: call }, "latest"])
+        setMappedBal(BigInt(raw && raw !== "0x" ? raw : "0x0"))
+      }
     } catch (reason) {
       setTokenError(friendlyError(reason, zh, "bridge"))
     } finally {
@@ -260,355 +103,380 @@ export function Bridge(props: { lang: Lang; deployment: Deployment; wallet: Wall
     }
   }
 
-  async function loadMappedBal(mapped: string | null | undefined) {
-    if (!mapped || !pq) { setMappedBal(null); return }
-    const data = new ethers.Interface(["function balanceOf(address) view returns (uint256)"]).encodeFunctionData("balanceOf", [pq.address])
-    const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: mapped, data }, "latest"])
-    setMappedBal(BigInt(raw))
-  }
-
-  async function signedChallenge(direction: "in" | "out", value: string) {
-    const ethereum = provider()
-    if (!ethereum || !pq) throw new Error(zh ? "请先连接加密钱包" : "Connect a crypto wallet first")
-    const challenge = await api("/challenge", { wallet: injected, ppyRecipient: pq.address, amount: value, direction })
+  async function signedChallenge(direction: "in" | "out" | "token", amt: string, extra?: { token: string }) {
+    if (w.mode === "dev" && w.devWallet) {
+      const ch = await api("/challenge", {
+        wallet: w.devWallet.bscAddress,
+        ppyRecipient: w.devWallet.ppyAddress,
+        direction,
+        amount: amt,
+        ...(extra ?? {}),
+      })
+      const signer = new ethers.Wallet(w.devWallet.bscKey)
+      const signature = await signer.signMessage(ch.message)
+      return { nonce: ch.nonce, signature }
+    }
+    const ethereum = walletProvider()
+    if (!ethereum || !w.injectedAddress || !w.pqAccount) throw new Error(zh ? "请先连接钱包" : "Connect wallet")
+    const ch = await api("/challenge", {
+      wallet: w.injectedAddress,
+      ppyRecipient: w.pqAccount.address,
+      direction,
+      amount: amt,
+      ...(extra ?? {}),
+    })
     const signature = await ethereum.request({
       method: "personal_sign",
-      params: [ethers.hexlify(ethers.toUtf8Bytes(challenge.message)), injected],
+      params: [ethers.hexlify(ethers.toUtf8Bytes(ch.message)), w.injectedAddress],
     }) as string
-    return { nonce: challenge.nonce as string, signature }
+    return { nonce: ch.nonce, signature }
   }
 
-  async function tokenSwap() {
-    if (!pq || !injected) return
-    if (!pqSaved) { setSaveOpen(true); setChecked(false); return }
-    setBusy(true)
-    setError("")
-    setMessage("")
-    setLinks({})
-    setStep(1)
-    try {
-      if (!tokenInfo || !tokenInfo.found) throw new Error(zh ? "请先输入 CA 并读取代币信息" : "Look up the token first")
-      if (!tokenInfo.bridgeable) throw new Error(tokenInfo.note || (zh ? "该代币目前不能跨链" : "Not bridgeable"))
-      const units = ethers.parseUnits(amount || "0", tokenInfo.decimals)
-      if (units <= 0n) throw new Error(zh ? "金额必须大于 0" : "Amount must be positive")
-      const ethereum = provider()
-      if (!ethereum) throw new Error(zh ? "请先连接加密钱包" : "Connect a crypto wallet first")
-      const challenge = await api("/challenge", { wallet: injected, ppyRecipient: pq.address, amount, direction: "token", token: tokenInfo.ca })
-      const signature = await ethereum.request({ method: "personal_sign", params: [ethers.hexlify(ethers.toUtf8Bytes(challenge.message)), injected] }) as string
-      setStep(2)
-      const order = await api("/submit", { nonce: challenge.nonce, signature })
-      setStep(3)
-      const mapped = order.mapped as string
-      setLinks({ ppy: pq.address, lockTx: order.lockTx, mintTx: order.mintTx, mapped })
-      setTokenInfo({ ...tokenInfo, mapped, mappedSymbol: order.mappedSymbol })
-      const data = new ethers.Interface(["function balanceOf(address) view returns (uint256)"]).encodeFunctionData("balanceOf", [pq.address])
-      const bal = BigInt(await rpc(deployment.ppyRpc, "eth_call", [{ to: mapped, data }, "latest"]))
-      setMappedBal(bal)
-      setMessage((zh ? "已到账 " : "Received ") + order.amount + " " + order.mappedSymbol + (zh ? "，抗量子地址当前持有 " + ethers.formatUnits(bal, tokenInfo.decimals) + " " + order.mappedSymbol : ""))
-    } catch (reason) {
-      const code = (reason as { code?: number }).code
-      setError(code === 4001 ? (zh ? "已取消签名" : "Signature cancelled") : (friendlyError(reason, zh, "bridge")))
-      setStep(0)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function injectedSwap() {
-    if (!pq) return
-    if (erc20) { await tokenSwap(); return }
-    if (!pqSaved) {
-      setSaveOpen(true)
-      setChecked(false)
+  async function executeBridge() {
+    if (w.mode === "none") {
+      w.setConnectModalOpen(true)
       return
     }
+    if (w.mode === "local") {
+      setErr(zh ? "独立浏览器 ML-DSA-65 账户仅含 X Layer 抗量子私钥，不含 BSC 源链账户；跨链请切换本地体验账户（Alice / Deployer）或连接 OKX / MetaMask 钱包。" : "Standalone ML-DSA-65 wallet has no linked BSC account; switch to Alice/Deployer or connect OKX/MetaMask to bridge.")
+      return
+    }
+    if (w.mode === "injected" && !w.pqSaved) {
+      w.setKeyModalMode("view")
+      setErr(zh ? "请先备份 ML-DSA-65 私钥后再跨链" : "Back up your ML-DSA-65 key first")
+      return
+    }
+
     setBusy(true)
-    setError("")
-    setMessage("")
+    setErr("")
+    setOkMsg("")
     setLinks({})
     setStep(1)
+
     try {
-      const value = ethers.parseEther(amount)
-      if (value <= 0n) throw new Error(zh ? "金额必须大于 0" : "Amount must be positive")
+      if (erc20) {
+        if (!tokenInfo?.found || !tokenInfo.bridgeable) {
+          throw new Error(zh ? "请先输入并读取可跨链的 BSC 开发网 ERC-20 合约地址" : "Look up a bridgeable BSC devnet ERC-20 first")
+        }
+        const signed = await signedChallenge("token", amount, { token: tokenInfo.ca })
+        setStep(2)
+        const order = await api("/submit", signed)
+        setStep(3)
+        const mappedAddr = String(order.mapped || order.mappedToken || "")
+        setLinks({ ppy: w.activePpyAddress, mintTx: order.mintTx, mapped: mappedAddr })
+        setOkMsg(zh ? `已在 X Layer 铸造 ${amount} ${order.mappedSymbol || "b" + tokenInfo.symbol} 至你的抗量子地址` : `Minted ${amount} mapped tokens on X Layer`)
+        w.notify(zh ? `ERC-20 跨链至 X Layer 完成：+${amount} ${order.mappedSymbol || "b" + tokenInfo.symbol}` : `Minted ${amount} mapped tokens on X Layer`, "ok")
+        await w.refreshBalances()
+        await lookupToken(tokenInfo.ca)
+        return
+      }
+
+      const value = ethers.parseEther(amount.trim() || "0")
+      if (value <= 0n) throw new Error(zh ? "跨链金额必须大于 0" : "Amount must be positive")
+
+      if (w.mode === "dev" && w.devWallet) {
+        if (fromBsc) {
+          const before = w.bbnbBal
+          const data = new ethers.Interface(lockAbi).encodeFunctionData("lock", [w.devWallet.ppyAddress])
+          await sendBsc(deployment.bscRpc, w.devWallet.bscKey, { to: deployment.lock, data, value })
+          setStep(2)
+          const next = await waitFor(async () => {
+            const call = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [w.devWallet!.ppyAddress])
+            const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: deployment.bbnb, data: call }, "latest"])
+            return BigInt(raw) > before ? BigInt(raw) : null
+          })
+          let mintTx = ""
+          try {
+            const mintedTopic = ethers.id("Minted(bytes32,address,uint256)")
+            const toTopic = ethers.zeroPadValue(w.devWallet.ppyAddress, 32)
+            const mintLogs = await rpc(deployment.ppyRpc, "eth_getLogs", [
+              { address: deployment.bbnb, topics: [mintedTopic, null, toTopic], fromBlock: "0x0", toBlock: "latest" },
+            ]) as any[]
+            if (Array.isArray(mintLogs) && mintLogs.length > 0) {
+              mintTx = String(mintLogs[mintLogs.length - 1].transactionHash || "")
+            }
+          } catch { /* ignore */ }
+          setStep(3)
+          setLinks({ ppy: w.devWallet.ppyAddress, ...(mintTx ? { mintTx } : {}) })
+          setOkMsg(zh ? `BSC 锁仓并通过 ML-DSA-65 中继铸造成功！X Layer 抗量子地址当前余额 ${ether(next)} bBNB` : `Bridged to X Layer! Balance: ${ether(next)} bBNB`)
+          w.notify(zh ? `跨链至 X Layer 完成：+${amount} bBNB` : `Received +${amount} bBNB on X Layer`, "ok")
+        } else {
+          if (w.bbnbBal < value) throw new Error(zh ? "bBNB 余额不足，请先从 BSC 跨入 BNB" : "Insufficient bBNB balance")
+          const before = w.bnbBal
+          const data = new ethers.Interface(bbnbAbi).encodeFunctionData("burn", [value, w.devWallet.bscAddress])
+          const receipt = await sendPpy(deployment.ppyRpc, w.devWallet.ppySeed, { to: deployment.bbnb, data })
+          setStep(2)
+          await waitFor(async () => {
+            const raw = BigInt(await rpc(deployment.bscRpc, "eth_getBalance", [w.devWallet!.bscAddress, "latest"]))
+            return raw > before ? raw : null
+          })
+          setStep(3)
+          setLinks({ ppy: w.devWallet.ppyAddress, burnTx: String(receipt?.hash || "") })
+          setOkMsg(zh ? `已在 X Layer 通过 ML-DSA-65 销毁 ${amount} bBNB，等额 BNB 已释放至 BSC 地址` : `Burned ${amount} bBNB on X Layer and released BNB on BSC`)
+          w.notify(zh ? `反向跨链完成：${amount} BNB 已释放` : `Released ${amount} BNB on BSC`, "ok")
+        }
+        await w.refreshBalances()
+        return
+      }
+
       if (fromBsc) {
-        const before = pqBalances.bbnb
         const signed = await signedChallenge("in", amount)
         setStep(2)
         const order = await api("/submit", signed)
-        setLinks({ ppy: pq.address, lockTx: order.lockTx })
         const done = await waitFor(async () => {
           const status = await api(`/status?id=${encodeURIComponent(order.id)}`)
           return status.status === "minted" ? status : null
         }, 120)
-        await loadPq()
-        const data = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [pq.address])
-        const after = BigInt(await rpc(deployment.ppyRpc, "eth_call", [{ to: deployment.bbnb, data }, "latest"]))
         setStep(3)
-        setLinks({ ppy: pq.address, lockTx: order.lockTx, mintTx: done.mintTx })
-        const received = after > before ? after - before : value
-        setMessage(zh ? `已到账 ${ether(received)} bBNB，当前余额 ${ether(after)} bBNB` : `Received ${ether(received)} bBNB, balance ${ether(after)} bBNB`)
-        await loadLimits()
+        setLinks({ ppy: w.activePpyAddress, mintTx: done.mintTx })
+        setOkMsg(zh ? `已到账 ${amount} bBNB 至 X Layer 抗量子地址` : `Received ${amount} bBNB on X Layer`)
       } else {
-        if (pqBalances.bbnb < value) throw new Error(zh ? "抗量子地址上的 bBNB 不足" : "Not enough bBNB on the post-quantum address")
-        // Make sure the browser ML-DSA account has a little PPY for the burn fee.
-        if (pqBalances.ppy < ethers.parseEther("0.003")) {
-          setWalletNote(zh ? "正在为抗量子地址领取 PPY 手续费，请在钱包中签名" : "Claiming PPY gas for the post-quantum address, sign in your wallet")
+        if (w.bbnbBal < value) throw new Error(zh ? "X Layer 抗量子地址上的 bBNB 余额不足" : "Insufficient bBNB")
+        if (w.ppyBal < ethers.parseEther("0.003")) {
           const signed = await signedChallenge("out", amount)
           await api("/gas", signed)
-          setWalletNote("")
         }
         setStep(2)
-        const receipt = await sendPpy(deployment.ppyRpc, pq.seed, {
+        const receipt = await sendPpy(deployment.ppyRpc, w.activePpySeed, {
           to: deployment.bbnb,
-          data: new ethers.Interface(bbnbAbi).encodeFunctionData("burn", [value, injected]),
+          data: new ethers.Interface(bbnbAbi).encodeFunctionData("burn", [value, w.injectedAddress]),
         })
-        const burnTx = (receipt as { hash?: string }).hash || ""
-        setLinks({ ppy: pq.address, burnTx })
-        await waitFor(async () => {
-          await loadPq()
-          return null
-        }, 3).catch(() => undefined)
         setStep(3)
-        setMessage(zh
-          ? `已在 PPY 上销毁 ${amount} bBNB，${amount} BNB（BSC 开发网演示币）已释放到 BSC 开发网地址 ${shortAddr(injected)}`
-          : `Burned ${amount} bBNB on PPY; ${amount} demo BNB released to ${shortAddr(injected)} on the BSC devnet`)
+        setLinks({ ppy: w.activePpyAddress, burnTx: String(receipt?.hash || "") })
+        setOkMsg(zh ? `已在 X Layer 销毁 ${amount} bBNB，等额 BNB 已由中继释放` : `Burned ${amount} bBNB on X Layer`)
       }
-      await loadPq()
+      await w.refreshBalances()
     } catch (reason) {
-      const code = (reason as { code?: number }).code
-      setError(code === 4001 ? (zh ? "已取消签名" : "Signature cancelled") : (friendlyError(reason, zh, "bridge")))
+      setErr(friendlyError(reason, zh, "bridge"))
       setStep(0)
     } finally {
       setBusy(false)
     }
   }
 
-  async function swap() {
-    if (erc20) {
-      if (!injected) { setError(zh ? "请先连接加密钱包" : "Connect a crypto wallet first"); return }
-      if (!pqSaved) { setSaveOpen(true); setChecked(false); return }
-      await tokenSwap()
-      return
-    }
-    if (injected) {
-      if (!pqSaved) {
-        setSaveOpen(true)
-        setChecked(false)
-        return
-      }
-      await injectedSwap()
-      return
-    }
-    if (!wallet) {
-      setError(zh ? "请先连接加密钱包" : "Connect a crypto wallet first")
-      return
-    }
-    setBusy(true)
-    setError("")
-    setMessage("")
-    setStep(1)
-    try {
-      const value = ethers.parseEther(amount)
-      if (fromBsc) {
-        const before = balances.bbnb
-        const data = new ethers.Interface(lockAbi).encodeFunctionData("lock", [wallet.ppyAddress])
-        await sendBsc(deployment.bscRpc, wallet.bscKey, { to: deployment.lock, data, value })
-        setStep(2)
-        const next = await waitFor(async () => {
-          const call = new ethers.Interface(bbnbAbi).encodeFunctionData("balanceOf", [wallet.ppyAddress])
-          const raw = await rpc(deployment.ppyRpc, "eth_call", [{ to: deployment.bbnb, data: call }, "latest"])
-          return BigInt(raw) > before ? BigInt(raw) : null
-        })
-        setStep(3)
-        setMessage(zh ? `已到账 ${ether(next)} bBNB` : `Received ${ether(next)} bBNB`)
-      } else {
-        const before = balances.bnb
-        const data = new ethers.Interface(bbnbAbi).encodeFunctionData("burn", [value, wallet.bscAddress])
-        await sendPpy(deployment.ppyRpc, wallet.ppySeed, { to: deployment.bbnb, data })
-        setStep(2)
-        const next = await waitFor(async () => {
-          const raw = BigInt(await rpc(deployment.bscRpc, "eth_getBalance", [wallet.bscAddress, "latest"]))
-          return raw > before ? raw : null
-        })
-        setStep(3)
-        setMessage(zh ? `已到账 ${ether(next - before)} BNB` : `Received ${ether(next - before)} BNB`)
-      }
-      await loadBalances()
-    } catch (reason) {
-      setError(friendlyError(reason, zh, "bridge"))
-      setStep(0)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const sendSymbol = fromBsc ? "BNB" : "bBNB"
-  const recvSymbol = fromBsc ? "bBNB" : "BNB"
-  const sendChain = fromBsc ? "BSC" : "PPY"
-  const recvChain = fromBsc ? "PPY" : "BSC"
-  const pqShown = injected && pq
+  const sendSymbol = erc20 ? (tokenInfo?.found ? tokenInfo.symbol : "ERC-20") : (fromBsc ? "BNB" : "bBNB")
+  const recvSymbol = erc20 ? (tokenInfo?.found ? `b${tokenInfo.symbol}` : (zh ? "映射代币" : "Mapped")) : (fromBsc ? "bBNB" : "BNB")
+  const sendChain = fromBsc ? "BSC Devnet (secp256k1)" : "X Layer (ML-DSA-65)"
+  const recvChain = fromBsc ? "X Layer (ML-DSA-65)" : "BSC Devnet (secp256k1)"
 
   return (
-    <div className="br-root">
-      <header className="br-head">
-        <a className="br-logo" href="/bridge" aria-label="盘盘羊 跨链桥">
-          <img className="br-logo-img" src={import.meta.env.BASE_URL + "pangu-logo.png?v=cyber5"} alt="盘盘羊" width={52} height={52} />
-        </a>
-        <div className="br-wallet-actions">
-          {injected
-            ? <button className="br-login" onClick={disconnectInjected}>{shortAddr(injected)}</button>
-            : <button className="br-login" onClick={() => connectInjected().catch(() => undefined)}>{zh ? "连接钱包" : "Connect"}</button>}
-          {injected && <button className="br-addnet" onClick={() => addPpyNetwork().catch(() => undefined)}>{zh ? "添加 PPY 网络" : "Add PPY network"}</button>}
+    <div>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">
+            {zh ? "X Layer 抗量子跨链桥" : "X Layer Post-Quantum Bridge"}
+            <span className="badge badge-pq">BSC ↔ X Layer · 1:1</span>
+          </h1>
+          <p className="page-desc">
+            {zh
+              ? "将传统 secp256k1 链资产跨入 X Layer（Chain ID 196）抗量子地址（ML-DSA-65），支持原生 BNB 双向 1:1 映射与 ERC-20 跨链。"
+              : "Move assets between BSC (secp256k1) and your X Layer (Chain ID 196) ML-DSA-65 post-quantum account at 1:1."}
+          </p>
         </div>
-      </header>
-      <ProductNav current="bridge" variant="br" zh={zh} />
-      <div className="br-page">
-      <div className="br-hero">
-        <h1>{zh ? "跨链兑换" : "Cross-chain swap"}</h1>
-        <p className="muted">{zh ? "把 BSC 上的 BNB 换成 PPY 上的 bBNB，或反向兑回。比例 1:1。" : "Move BNB from BSC to bBNB on PPY, or back. Rate 1:1."}</p>
       </div>
-      <div className="swap">
-        <div className="swap-tabs"><span className="on">{zh ? "兑换" : "Swap"}</span></div>
-        <div className="br-asset-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={!erc20} className={!erc20 ? "on" : ""} onClick={() => { setAsset("bnb"); setMessage(""); setError(""); setLinks({}); setStep(0) }}>BNB</button>
-          <button type="button" role="tab" aria-selected={erc20} className={erc20 ? "on" : ""} onClick={() => { setAsset("erc20"); setFlip(false); setMessage(""); setError(""); setLinks({}); setStep(0) }}>{zh ? "ERC-20 代币（输入 CA）" : "ERC-20 (enter CA)"}</button>
-        </div>
-        {erc20 && (
-          <div className="br-ca">
-            <div className="br-pq-title">{zh ? "代币合约地址（CA），源链：BSC 开发网" : "Token contract (CA)"}</div>
-            <div className="br-ca-row">
-              <input className="br-ca-input" data-testid="ca-input" value={ca} onChange={(event) => { setCa(event.target.value); setTokenInfo(null); setTokenError(""); setMappedBal(null) }} placeholder="0x…" spellCheck={false} autoComplete="off" />
-              <button type="button" className="br-pq-btn" data-testid="ca-lookup" disabled={tokenLoading} onClick={() => lookupToken(ca)}>{tokenLoading ? "…" : (zh ? "读取代币信息" : "Look up")}</button>
-            </div>
-            {tokenError && <div className="br-pq-state warn" data-testid="ca-error">{tokenError}</div>}
-            {tokenInfo && tokenInfo.found && (
-              <div className="br-ca-info" data-testid="ca-info">
-                <div><span>{zh ? "名称" : "Name"}</span><b>{tokenInfo.name}</b></div>
-                <div><span>{zh ? "符号" : "Symbol"}</span><b>{tokenInfo.symbol}</b></div>
-                <div><span>{zh ? "精度" : "Decimals"}</span><b>{tokenInfo.decimals}</b></div>
-                <div><span>{zh ? "所在链" : "Chain"}</span><b>{tokenInfo.source === "bsc-devnet" ? (zh ? "BSC 开发网" : "BSC devnet") : (zh ? "币安智能链主网（只读）" : "BSC mainnet (read only)")}</b></div>
-                {tokenInfo.bridgeable
-                  ? <div className="br-pq-state ok">{zh ? "可以跨到 PPY 抗量子地址" : "Bridgeable"}{tokenInfo.mapped ? (zh ? "，PPY 映射代币 " + (tokenInfo.mappedSymbol || "") + "：" : ", mapped: ") : ""}{tokenInfo.mapped && <a href={"/explorer/address/" + tokenInfo.mapped} target="_blank" rel="noreferrer">{tokenInfo.mapped}</a>}</div>
-                  : <div className="br-pq-state warn">{tokenInfo.note}</div>}
-                {tokenInfo.mapped && pq && mappedBal !== null && <div className="muted">{zh ? "你的抗量子地址持有 " : "Your PQ address holds "}{ethers.formatUnits(mappedBal, tokenInfo.decimals)} {tokenInfo.mappedSymbol}</div>}
-                {tokenInfo.mapped && pq && mappedBal === null && <button type="button" className="br-pq-btn ghost" onClick={() => loadMappedBal(tokenInfo.mapped).catch(() => undefined)}>{zh ? "查询我的映射代币余额" : "Check balance"}</button>}
+
+      <div className="bridge-grid">
+        <section className="panel panel-pad">
+          <div className="segmented full" style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className={!erc20 ? "on" : ""}
+              onClick={() => { setAsset("bnb"); setOkMsg(""); setErr(""); setStep(0); setLinks({}) }}
+            >
+              BNB ↔ bBNB
+            </button>
+            <button
+              type="button"
+              className={erc20 ? "on" : ""}
+              onClick={() => { setAsset("erc20"); setFlip(false); setOkMsg(""); setErr(""); setStep(0); setLinks({}) }}
+            >
+              {zh ? "ERC-20 代币 (CA)" : "ERC-20 (CA)"}
+            </button>
+          </div>
+
+          {erc20 && (
+            <div className="drawer-section" style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span className="drawer-section-title">{zh ? "BSC 源代币合约地址 (CA)" : "Source ERC-20 Contract"}</span>
+                {demoToken && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    data-testid="fill-demo-erc20"
+                    onClick={() => { setCa(demoToken); lookupToken(demoToken) }}
+                  >
+                    {zh ? "一键填入演示代币 TBRG" : "Fill demo TBRG"}
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-        )}
-        <div className="box">
-          <div className="top"><span>{zh ? "你发送" : "You send"}</span><span>{pqShown ? (fromBsc ? "" : `${ether(pqBalances.bbnb)} bBNB`) : wallet ? `${ether(fromBsc ? balances.bnb : balances.bbnb)} ${sendSymbol}` : ""}</span></div>
-          <div className="amount">
-            <input value={amount} onChange={(event) => setAmount(event.target.value)} />
-            <div className="token-pill">{erc20 ? (tokenInfo && tokenInfo.found ? tokenInfo.symbol : "ERC-20") : sendSymbol}<div className="muted">{sendChain}</div></div>
-          </div>
-        </div>
-        {!erc20 && <div className="flip"><button type="button" onClick={() => { setFlip(!flip); setStep(0); setMessage(""); setError(""); setLinks({}) }}>↕</button></div>}
-        <div className="box">
-          <div className="top"><span>{zh ? "你收到" : "You receive"}</span><span>{pqShown && fromBsc ? `${ether(pqBalances.bbnb)} bBNB` : recvChain}</span></div>
-          <div className="amount">
-            <input readOnly value={amount || "0"} />
-            <div className="token-pill">{erc20 ? (tokenInfo && tokenInfo.found ? "b" + tokenInfo.symbol : "映射代币") : recvSymbol}<div className="muted">{recvChain}</div></div>
-          </div>
-        </div>
-        <div className="meta"><span>{zh ? "预计到账" : "Estimated"}</span><b>{amount || "0"} {erc20 ? (tokenInfo && tokenInfo.found ? "b" + tokenInfo.symbol : "映射代币") : recvSymbol}</b></div>
-        <div className="meta"><span>{zh ? "到账时间" : "ETA"}</span><span>{zh ? "约 10 秒" : "About 10s"}</span></div>
-        {pqShown && (
-          <div className="br-pq">
-            <div className="br-pq-title">{zh ? "你的 PPY 抗量子接收地址" : "Your PPY post-quantum receiving address"}</div>
-            <a className="br-pq-addr" href={`/explorer/address/${pq.address}`} target="_blank" rel="noreferrer">{pq.address}</a>
-            <div className="muted">{zh ? `余额 ${ether(pqBalances.bbnb)} bBNB · ${ether(pqBalances.ppy)} PPY` : `Balance ${ether(pqBalances.bbnb)} bBNB · ${ether(pqBalances.ppy)} PPY`}{limits ? (zh ? ` · 本钱包剩余可跨入 ${limits.remaining} BNB` : ` · remaining ${limits.remaining} BNB`) : ""}</div>
-            <div className="muted">{zh ? "此地址的抗量子私钥只保存在本浏览器。跨链时钱包只需签名一条消息，不需要切换网络，也不会扣你钱包里的币。" : "The post-quantum key stays in this browser. Bridging only asks your wallet to sign a message."}</div>
-            <div className={pqSaved ? "br-pq-state ok" : "br-pq-state warn"}>{pqSaved
-              ? (zh ? "✓ 已确认保存抗量子私钥" : "Saved")
-              : (zh ? "⚠ 请先保存抗量子私钥，确认后才能跨链" : "Save the private key before bridging")}</div>
-            <div className="br-pq-actions">
-              <button type="button" className="br-pq-btn" onClick={() => { setChecked(false); setSaveOpen(true) }}>{pqSaved ? (zh ? "查看抗量子私钥" : "View private key") : (zh ? "保存抗量子私钥" : "Save private key")}</button>
-              <button type="button" className="br-pq-btn ghost" onClick={() => { setImportOpen(!importOpen); setImportError("") }}>{zh ? "导入已保存的抗量子私钥" : "Import saved private key"}</button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  className="input mono"
+                  data-testid="ca-input"
+                  value={ca}
+                  onChange={(e) => { setCa(e.target.value); setTokenInfo(null); setTokenError(""); setMappedBal(null) }}
+                  placeholder="0x…"
+                  spellCheck={false}
+                />
+                <button type="button" className="btn btn-secondary" data-testid="ca-lookup" disabled={tokenLoading} onClick={() => lookupToken(ca)}>
+                  {tokenLoading ? "…" : (zh ? "读取" : "Lookup")}
+                </button>
+              </div>
+              {tokenError && <div className="text-red" style={{ fontSize: 12.5 }}>{tokenError}</div>}
+              {tokenInfo?.found && (
+                <div style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", fontSize: 12.5, display: "grid", gap: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">{zh ? "名称 / 符号" : "Token"}</span><b>{tokenInfo.name} ({tokenInfo.symbol})</b></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">{zh ? "精度 / 来源" : "Decimals / Chain"}</span><span>{tokenInfo.decimals} · {tokenInfo.source === "bsc-devnet" ? "BSC Devnet" : "BSC Mainnet (Read-only)"}</span></div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="muted">{zh ? "跨链状态" : "Status"}</span>
+                    <span className={`badge ${tokenInfo.bridgeable ? "badge-green" : "badge-amber"}`}>
+                      {tokenInfo.bridgeable ? (zh ? "支持跨入 X Layer" : "Bridgeable to X Layer") : (zh ? "仅只读识别" : "Read-only")}
+                    </span>
+                  </div>
+                  {tokenInfo.mapped && mappedBal !== null && (
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span className="muted">{zh ? "X Layer 已映射余额" : "X Layer Mapped Balance"}</span>
+                      <span className="mono">{ethers.formatUnits(mappedBal, tokenInfo.decimals)} {tokenInfo.mappedSymbol}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            {importOpen && (
-              <div className="br-import">
-                <div className="br-pq-title">{zh ? "导入已保存的抗量子私钥" : "Import saved private key"}</div>
-                <div className="muted">{zh ? "粘贴之前保存的抗量子私钥（0x 加 96 位十六进制），即可恢复同一个抗量子地址。私钥只在本浏览器内处理，不会发送到服务器。" : "Paste the saved key to restore the same address."}</div>
-                <textarea className="br-import-input" value={importValue} onChange={(event) => setImportValue(event.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" rows={3} />
-                {importError && <div className="br-pq-state warn">{importError}</div>}
-                <div className="br-pq-actions">
-                  <button type="button" className="br-pq-btn" onClick={importPq}>{zh ? "导入并恢复" : "Import"}</button>
-                  <button type="button" className="br-pq-btn ghost" onClick={() => { setImportOpen(false); setImportValue(""); setImportError("") }}>{zh ? "取消" : "Cancel"}</button>
+          )}
+
+          <div className="swap-box">
+            <div className="swap-box-top">
+              <span>{zh ? "发送" : "From"}</span>
+              {w.mode !== "none" && !erc20 && (
+                <span className="mono">
+                  {zh ? "可用 " : "Avail "}{fromBsc ? `${ether(w.bnbBal)} BNB` : `${ether(w.bbnbBal)} bBNB`}
+                </span>
+              )}
+            </div>
+            <div className="swap-amount-row">
+              <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.0" />
+              <div className="asset-pill">
+                <b>{sendSymbol}</b>
+                <span>{fromBsc ? "BSC" : "X Layer"}</span>
+              </div>
+            </div>
+          </div>
+
+          {!erc20 && (
+            <div className="flip-wrap">
+              <button
+                type="button"
+                className="flip-btn"
+                title={zh ? "切换跨链方向" : "Flip direction"}
+                onClick={() => { setFlip((f) => !f); setStep(0); setOkMsg(""); setErr(""); setLinks({}) }}
+              >
+                ⇅
+              </button>
+            </div>
+          )}
+
+          <div className="swap-box" style={{ marginTop: erc20 ? 10 : 0 }}>
+            <div className="swap-box-top">
+              <span>{zh ? "接收 (1:1 映射)" : "Receive (1:1)"}</span>
+              <span className="dim">{recvChain}</span>
+            </div>
+            <div className="swap-amount-row">
+              <input readOnly value={amount || "0"} />
+              <div className="asset-pill">
+                <b>{recvSymbol}</b>
+                <span>{fromBsc ? "X Layer" : "BSC"}</span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: "var(--text-secondary)", margin: "12px 2px" }}>
+            <span>{zh ? "跨链路由" : "Route"}</span>
+            <span className="mono">{sendChain} → {recvChain}</span>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-lg btn-block"
+            data-testid="bridge-submit-btn"
+            disabled={busy}
+            onClick={executeBridge}
+          >
+            {w.mode === "none"
+              ? (zh ? "连接钱包开始跨链" : "Connect Wallet to Bridge")
+              : busy
+                ? (zh ? "跨链中继同步中…" : "Bridging via Relayer…")
+                : (zh ? `立即跨链 (${sendSymbol} → ${recvSymbol})` : `Bridge ${sendSymbol} → ${recvSymbol}`)}
+          </button>
+
+          <div className="step-track">
+            <div className={`step-item${step >= 1 ? " on" : ""}`}><div className="step-bar" /><span>1. {zh ? "源链锁定/销毁" : "Source Lock"}</span></div>
+            <div className={`step-item${step >= 2 ? " on" : ""}`}><div className="step-bar" /><span>2. {zh ? "ML-DSA-65 中继" : "ML-DSA-65 Relay"}</span></div>
+            <div className={`step-item${step >= 3 ? " on" : ""}`}><div className="step-bar" /><span>3. {zh ? "目标链到账" : "Completed"}</span></div>
+          </div>
+
+          {okMsg && (
+            <div className="notice notice-ok" data-testid="bridge-receipt">
+              <b>{okMsg}</b>
+              <div className="notice-actions">
+                {links.mintTx && <Link to={`/explorer/tx/${links.mintTx}`} className="btn btn-secondary btn-sm">{zh ? "双端复验铸造交易 →" : "Verify Mint Tx →"}</Link>}
+                {links.burnTx && <Link to={`/explorer/tx/${links.burnTx}`} className="btn btn-secondary btn-sm">{zh ? "双端复验销毁交易 →" : "Verify Burn Tx →"}</Link>}
+                {links.mapped && <Link to={`/explorer/token/${links.mapped}`} className="btn btn-secondary btn-sm">{zh ? "查看映射代币 →" : "View Mapped Token →"}</Link>}
+                {links.ppy && <Link to={`/explorer/address/${links.ppy}`} className="btn btn-secondary btn-sm">{zh ? "查看 X Layer 地址 →" : "View X Layer Addr →"}</Link>}
+                <Link to="/launch" className="btn btn-primary btn-sm">{zh ? "去发射台交易 →" : "Go to Launchpad →"}</Link>
+              </div>
+            </div>
+          )}
+
+          {err && <div className="notice notice-err">{err}</div>}
+        </section>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <section className="panel panel-pad">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h2 className="panel-title">{zh ? "双链账户与资产状态" : "Dual-Chain Account Status"}</h2>
+              {w.mode === "none" ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => w.setConnectModalOpen(true)}>{zh ? "连接钱包" : "Connect"}</button>
+              ) : (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => w.setDrawerOpen(true)}>{zh ? "管理私钥" : "Manage Key"}</button>
+              )}
+            </div>
+
+            {w.mode === "none" ? (
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                {zh ? "连接「X Layer 本地体验账户 (Alice)」即可直接实测 BSC 锁仓 → ML-DSA-65 中继 → X Layer 铸造 bBNB 的完整跨链流程。" : "Connect the local Alice account to test live BSC lock → ML-DSA-65 Relayer → X Layer bBNB minting immediately."}
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: 10 }}>
+                <div className="drawer-section">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="drawer-section-title">BSC Devnet · secp256k1</span>
+                    <span className="mono" style={{ fontWeight: 700 }}>{ether(w.bnbBal)} BNB</span>
+                  </div>
+                  <div className="mono dim" style={{ fontSize: 12, wordBreak: "break-all" }}>{w.activeBscAddress}</div>
+                </div>
+                <div className="drawer-section">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="drawer-section-title">X Layer (ID 196) · ML-DSA-65</span>
+                    <span className="mono text-accent" style={{ fontWeight: 700 }}>{ether(w.bbnbBal)} bBNB · {ether(w.ppyBal)} {nativeSymbol}</span>
+                  </div>
+                  <Link to={`/explorer/address/${w.activePpyAddress}`} className="mono text-accent" style={{ fontSize: 12, wordBreak: "break-all" }}>
+                    {w.activePpyAddress} ↗
+                  </Link>
                 </div>
               </div>
             )}
-            {importNote && <div className="br-pq-state ok br-import-note">{importNote}</div>}
-          </div>
-        )}
-        <button className="primary" disabled={busy} onClick={swap}>{busy ? (zh ? (fromBsc ? "跨链中，请在钱包中签名…" : "处理中…") : "Swapping…") : (injected && pq && !pqSaved ? (zh ? "先保存抗量子私钥，再跨链" : "Save private key first") : (zh ? "立即跨链" : "Swap now"))}</button>
-        <div className="steps">
-          <div className={step >= 1 ? "step on" : "step"} />
-          <div className={step >= 2 ? "step on" : "step"} />
-          <div className={step >= 3 ? "step on" : "step"} />
-        </div>
-        <p className="muted">{zh ? "源链确认 → 中继提交 → 目标链到账" : "Source confirm → Relayer → Destination"}</p>
-        {message && <div className="okmsg">{message}</div>}
-        {(links.ppy || links.burnTx) && (
-          <div className="br-links">
-            {links.ppy && <a href={`/explorer/address/${links.ppy}`} target="_blank" rel="noreferrer">{zh ? "在区块浏览器查看 PPY 地址" : "View PPY address in explorer"}</a>}
-            {links.mintTx && <a href={`/explorer/tx/${links.mintTx}`} target="_blank" rel="noreferrer">{zh ? "查看到账交易" : "View mint tx"}</a>}
-            {links.burnTx && <a href={`/explorer/tx/${links.burnTx}`} target="_blank" rel="noreferrer">{zh ? "查看销毁交易" : "View burn tx"}</a>}
-            {links.mapped && <a href={"/explorer/address/" + links.mapped} target="_blank" rel="noreferrer" data-testid="mapped-link">{zh ? "查看 PPY 映射代币" : "View mapped token"}</a>}
-          </div>
-        )}
-        {walletNote && <div className="okmsg">{walletNote}</div>}
-        {error && <div className="error">{error}</div>}
-        <p className="muted br-demo">{zh ? "说明：源链是本服务器上的 BSC 开发网演示币，不是币安智能链主网上的真实 BNB。单笔最多 1 BNB，每个钱包累计最多 5 BNB。" : "Note: the source chain is the BSC devnet demo coin on this server, not real BNB on BSC mainnet."}</p>
-      </div>
-      </div>
-      {saveOpen && pqShown && (
-        <div className="br-modal-mask" role="dialog" aria-modal="true" aria-labelledby="br-save-title">
-          <div className="br-modal">
-            <h2 id="br-save-title">{pqNew ? (zh ? "已生成你的抗量子钱包" : "Post-quantum wallet created") : (zh ? "你的抗量子钱包私钥" : "Your post-quantum private key")}</h2>
-            <p className="br-modal-warn">{zh ? "请立即保存下面的抗量子私钥！私钥只保存在当前浏览器里，换浏览器、换设备或清除浏览器数据后，没有这把私钥就无法取回这个抗量子地址里的资产。请复制后离线妥善保存，不要发给任何人，也不要截图上传。" : "Save this private key now. Without it you cannot recover assets after switching browsers or clearing data."}</p>
-            <div className="br-modal-label">{zh ? "抗量子私钥（0x 加 96 位十六进制）" : "Private key"}</div>
-            <div className="br-modal-key" data-testid="pq-key">{pq.seed}</div>
-            <button type="button" className="br-pq-btn" onClick={() => copyText(pq.seed, "key")}>{copied === "key" ? (zh ? "已复制私钥" : "Copied") : (zh ? "复制私钥" : "Copy key")}</button>
-            <div className="br-modal-label">{zh ? "对应的 PPY 抗量子地址" : "PPY post-quantum address"}</div>
-            <div className="br-modal-addr" data-testid="pq-addr">{pq.address}</div>
-            <button type="button" className="br-pq-btn ghost" onClick={() => copyText(pq.address, "addr")}>{copied === "addr" ? (zh ? "已复制地址" : "Copied") : (zh ? "复制地址" : "Copy address")}</button>
-            {!pqSaved && (
-              <label className="br-modal-check">
-                <input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />
-                <span>{zh ? "我已复制并妥善保存抗量子私钥" : "I have saved the private key"}</span>
-              </label>
-            )}
-            <div className="br-modal-actions">
-              {pqSaved
-                ? <button type="button" className="primary" onClick={() => setSaveOpen(false)}>{zh ? "关闭" : "Close"}</button>
-                : <>
-                    <button type="button" className="primary" disabled={!checked} onClick={confirmSaved}>{zh ? "我已保存，继续跨链" : "Saved, continue"}</button>
-                    <button type="button" className="br-pq-btn ghost" onClick={() => setSaveOpen(false)}>{zh ? "稍后保存" : "Later"}</button>
-                  </>}
+          </section>
+
+          <section className="panel panel-pad">
+            <h2 className="panel-title" style={{ marginBottom: 10 }}>{zh ? "X Layer 跨链安全模型" : "X Layer Bridge Architecture"}</h2>
+            <div style={{ display: "grid", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
+              <div>• <b style={{ color: "var(--text-primary)" }}>{zh ? "锁定与抗量子铸造" : "Lock & PQ Mint"}：</b>{zh ? "源链 BnbLock 锁定 BNB 后，中继使用 ML-DSA-65（FIPS 204）私钥在 X Layer 上铸造等额 bBNB。" : "BnbLock locks BNB on BSC; the relayer signs an X Layer ML-DSA-65 mint tx for bBNB."}</div>
+              <div>• <b style={{ color: "var(--text-primary)" }}>{zh ? "抗量子销毁取回" : "Post-Quantum Burn"}：</b>{zh ? "在 X Layer 侧通过 ML-DSA-65 签名销毁 bBNB，验签通过后在源链释放等额 BNB。" : "Burn bBNB on X Layer via ML-DSA-65 to trigger BSC BNB release."}</div>
+              <div>• <b style={{ color: "var(--text-primary)" }}>{zh ? "开发网边界" : "Devnet Scope"}：</b>{zh ? "当前运行于本地 X Layer 抗量子开发节点与本地 BSC 开发网（1-of-1 中继），仅供生态演示与技术验证。" : "Runs on local X Layer PQ devnet & local BSC devnet with a 1-of-1 relayer for demonstration."}</div>
             </div>
-          </div>
+          </section>
         </div>
-      )}
+      </div>
     </div>
   )
-}
-
-type TokenInfo = { ca: string; found: boolean; source: "bsc-devnet" | "bsc-mainnet" | null; bridgeable: boolean; name?: string; symbol?: string; decimals: number; mapped?: string | null; mappedSymbol?: string | null; note?: string }
-
-type EthereumProvider = {
-  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
-}
-
-function shortAddr(value: string) {
-  return value.length > 12 ? `${value.slice(0, 6)}…${value.slice(-4)}` : value
-}
-
-async function waitFor<T>(read: () => Promise<T | null>, tries = 40): Promise<T> {
-  for (let i = 0; i < tries; i++) {
-    const value = await read()
-    if (value !== null) return value
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-  throw new Error("timeout")
 }

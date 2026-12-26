@@ -130,8 +130,8 @@ export class Chain {
     this.blockMs = opts.blockMs
     this.clock = opts.genesisTime ?? null
     if (opts.mode === "mldsa") {
-      this.name = "PPY"
-      this.symbol = "PPY"
+      this.name = "X Layer"
+      this.symbol = "OKB"
       const names = ["deployer", "alice", "bob", "relayer"]
       this.devs = names.map((name) => {
         const wallet = MldsaWallet.dev(name)
@@ -425,7 +425,7 @@ export class Chain {
       throw new Error(`chain id: have ${decoded.chainId} want ${this.chainId}`)
     }
     const hash = mldsaSigningHash(decoded)
-    if (!verifyMldsa(hash, decoded.signature, decoded.publicKey)) throw new Error("invalid ML-DSA-87 signature")
+    if (!verifyMldsa(hash, decoded.signature, decoded.publicKey)) throw new Error("invalid ML-DSA-65 signature")
     const from = addressFromPublicKey(decoded.publicKey)
     return {
       from,

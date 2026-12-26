@@ -224,7 +224,7 @@ async function tokenInfo(ca) {
     const code = (await res.json()).result
     if (code && code !== "0x") {
       const meta = await readTokenMeta(PUBLIC_BSC_RPC, addr)
-      if (meta) return { ca: addr, found: true, source: "bsc-mainnet", bridgeable: false, ...meta, mapped: null, note: "这是币安智能链主网上的代币。当前跨链桥的源链是本服务器的 BSC 开发网，开发网上没有这个合约，因此只能显示信息，不能把主网代币跨到 PPY。" }
+      if (meta) return { ca: addr, found: true, source: "bsc-mainnet", bridgeable: false, ...meta, mapped: null, note: "这是币安智能链主网上的代币。当前跨链桥的源链是本服务器的 BSC 开发网，开发网上没有这个合约，因此只能显示信息，不能把主网代币跨到 X Layer。" }
     }
   } catch { /* public RPC unavailable */ }
   return { ca: addr, found: false, source: null, bridgeable: false, note: "不是可用的代币合约：BSC 开发网上没有这个合约，公开 BSC 上也没有读到 ERC-20 信息。" }
@@ -358,14 +358,14 @@ function parseAmount(v) {
 
 function buildMessage(c) {
   if (c.direction === "token") {
-    return ["PPY 跨链桥：跨入 PPY（ERC-20）", "", "钱包地址: " + c.wallet, "PPY 抗量子接收地址: " + c.ppyRecipient, "代币合约: " + c.token, "金额: " + c.amount + " " + c.symbol + "（BSC 开发网演示币）", "方向: BSC 开发网 -> PPY", "随机数: " + c.nonce, "时间: " + c.issuedAt, "", "签名只用于本次跨链请求，不会转移你钱包里的资产。"].join(String.fromCharCode(10))
+    return ["PPY on X Layer 跨链桥：跨入 X Layer（ERC-20）", "", "钱包地址: " + c.wallet, "X Layer 抗量子接收地址: " + c.ppyRecipient, "代币合约: " + c.token, "金额: " + c.amount + " " + c.symbol + "（BSC 开发网演示币）", "方向: BSC 开发网 -> X Layer (ID 196)", "随机数: " + c.nonce, "时间: " + c.issuedAt, "", "签名只用于本次跨链请求，不会转移你钱包里的资产。"].join(String.fromCharCode(10))
   }
   if (c.direction === "launch") {
-    return ["PPY 发射台：为抗量子地址领取 PPY 手续费", "", "钱包地址: " + c.wallet, "PPY 抗量子地址: " + c.ppyRecipient, "方向: launch-gas", "随机数: " + c.nonce, "时间: " + c.issuedAt, "", "签名只用于本次领取手续费请求，不会转移你钱包里的资产。"].join("\n")
+    return ["PPY on X Layer 发射台：为抗量子地址领取 OKB 手续费", "", "钱包地址: " + c.wallet, "X Layer 抗量子地址: " + c.ppyRecipient, "方向: launch-gas", "随机数: " + c.nonce, "时间: " + c.issuedAt, "", "签名只用于本次领取手续费请求，不会转移你钱包里的资产。"].join("\n")
   }
   if (c.direction === "launch-evm") {
     return [
-      "PPY 发射台：用普通钱包创建代币（非抗量子）",
+      "PPY on X Layer 发射台：用普通钱包创建代币（非抗量子）",
       "",
       "钱包地址: " + c.wallet,
       "代币名称: " + c.name,
@@ -379,13 +379,13 @@ function buildMessage(c) {
       "随机数: " + c.nonce,
       "时间: " + c.issuedAt,
       "",
-      "签名只用于确认由服务器代为在 PPY 上创建该代币。代币不标记为抗量子。不会索取或使用你的私钥，也不会转移你钱包里的资产。",
+      "签名只用于确认由服务器代为在 X Layer 上创建该代币。代币不标记为抗量子。不会索取或使用你的私钥，也不会转移你钱包里的资产。",
     ].join("\n")
   }
-  const head = c.direction === "in" ? "PPY 跨链桥：跨入 PPY" : "PPY 跨链桥：领取 PPY 手续费"
-  const lines = [head, "", `钱包地址: ${c.wallet}`, `PPY 抗量子接收地址: ${c.ppyRecipient}`]
+  const head = c.direction === "in" ? "PPY on X Layer 跨链桥：跨入 X Layer" : "PPY on X Layer 跨链桥：领取 OKB 手续费"
+  const lines = [head, "", `钱包地址: ${c.wallet}`, `X Layer 抗量子接收地址: ${c.ppyRecipient}`]
   if (c.direction === "in") lines.push(`金额: ${c.amount} BNB（BSC 开发网演示币）`)
-  lines.push(`方向: ${c.direction === "in" ? "BSC 开发网 -> PPY" : "gas"}`, `随机数: ${c.nonce}`, `时间: ${c.issuedAt}`, "", "签名只用于本次跨链请求，不会转移你钱包里的资产。")
+  lines.push(`方向: ${c.direction === "in" ? "BSC 开发网 -> X Layer (ID 196)" : "gas"}`, `随机数: ${c.nonce}`, `时间: ${c.issuedAt}`, "", "签名只用于本次跨链请求，不会转移你钱包里的资产。")
   return lines.join("\n")
 }
 

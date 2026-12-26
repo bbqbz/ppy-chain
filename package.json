@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
-  "description": "PPY Post-Quantum EVM L2: ML-DSA-87 signatures, SHAKE256 addresses, BSC/EVM cross-chain bridge and relayer, CREATE2 meme launchpad, and block explorer.",
+  "description": "PPY on X Layer: Post-Quantum EVM protocol powered by X Layer ML-DSA-65 (FIPS 204), SHAKE256 addresses, cross-chain bridge, 7777 CREATE2 launchpad, and dual-end PQ verifier.",
   "scripts": {
-    "ppy": "tsx chain/src/index.ts --mode mldsa --port 8545 --chain-id 323820",
+    "ppy": "tsx chain/src/index.ts --mode mldsa --port 8545 --chain-id 196",
     "bsc": "tsx chain/src/index.ts --mode secp --port 8546 --chain-id 97",
     "deploy": "tsx scripts/deploy.ts",
     "relayer": "tsx relayer/src/index.ts",
@@ -29,11 +29,13 @@
     "@noble/hashes": "^1.8.0",
     "@noble/post-quantum": "^0.4.1",
     "@okxconnect/universal-provider": "^1.9.1",
+    "@types/three": "^0.188.0",
     "buffer": "^6.0.3",
     "ethers": "^6.15.0",
     "lightweight-charts": "^5.4.0",
     "qrcode": "^1.5.4",
-    "solc": "^0.8.28"
+    "solc": "^0.8.28",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

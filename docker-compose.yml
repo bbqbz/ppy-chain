@@ -4,7 +4,7 @@ services:
     working_dir: /app
     volumes:
       - ./:/app
-    command: npx tsx chain/src/index.ts --mode mldsa --port 8545 --chain-id 323820 --host 0.0.0.0 --block-ms 2000
+    command: npx tsx chain/src/index.ts --mode mldsa --port 8545 --chain-id 196 --host 0.0.0.0 --block-ms 2000
     ports:
       - "8545:8545"
   bsc:

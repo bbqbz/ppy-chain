@@ -36,23 +36,23 @@ export function Kline(props: { trades: TradePoint[]; supply: number; zh: boolean
     const chart = createChart(el, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#111214" },
-        textColor: "#c8c8c8",
-        fontFamily: "\"DejaVu Sans Mono\", \"Noto Sans\", ui-monospace, monospace",
+        background: { type: ColorType.Solid, color: "#060608" },
+        textColor: "#8e8e9a",
+        fontFamily: "\"JetBrains Mono\", ui-monospace, monospace",
       },
-      grid: { vertLines: { color: "rgba(255,255,255,0.06)" }, horzLines: { color: "rgba(255,255,255,0.06)" } },
+      grid: { vertLines: { color: "rgba(255,255,255,0.05)" }, horzLines: { color: "rgba(255,255,255,0.05)" } },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: "rgba(255,255,255,0.09)", scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: "rgba(255,255,255,0.09)", timeVisible: true, secondsVisible: interval < 60 },
       localization: { priceFormatter: (value: number) => formatTinyPrice(value, 2) },
     })
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#ffe14a",
-      downColor: "#ff5d73",
-      borderUpColor: "#ffe14a",
-      borderDownColor: "#ff5d73",
-      wickUpColor: "#ffe14a",
-      wickDownColor: "#ff5d73",
+      upColor: "#34d399",
+      downColor: "#fb7185",
+      borderUpColor: "#34d399",
+      borderDownColor: "#fb7185",
+      wickUpColor: "#34d399",
+      wickDownColor: "#fb7185",
       priceFormat: { type: "custom", formatter: (value: number) => formatTinyPrice(value, 2), minMove: 1e-12 },
       lastValueVisible: true,
       priceLineVisible: true,
@@ -68,7 +68,7 @@ export function Kline(props: { trades: TradePoint[]; supply: number; zh: boolean
     volume.setData(candles.map((candle) => ({
       time: candle.time,
       value: candle.volume,
-      color: candle.up ? "rgba(255,225,74,0.45)" : "rgba(255,93,115,0.45)",
+      color: candle.up ? "rgba(52,211,153,0.32)" : "rgba(251,113,133,0.32)",
     })))
     chart.timeScale().fitContent()
     chart.subscribeCrosshairMove((param) => {
@@ -97,7 +97,7 @@ export function Kline(props: { trades: TradePoint[]; supply: number; zh: boolean
       </div>
       <div className="kline-legend mono">{legend || (zh ? "移动光标查看开高低收" : "Hover for OHLC")}</div>
       <div className="kline-host" ref={host} />
-      <p className="caption">{zh ? "K 线来自本链成交。空档沿用上一根收盘价。单位是 PPY。" : "Candles come from on-chain trades. Empty buckets keep the previous close. Unit is PPY."}</p>
+      <p className="caption">{zh ? "K 线来自 X Layer 链上真实成交。空档沿用上一根收盘价。计价单位为 OKB。" : "Candles come from onchain X Layer trades. Empty buckets keep the previous close. Quoted in OKB."}</p>
     </div>
   )
 }

@@ -19,8 +19,8 @@ type Eip1193 = {
 type WalletKind = "binance" | "okx" | "metamask"
 
 const FLAG_KEY = "ppy_qr_wallet"
-const PPY_CHAIN_ID = 323820
-const PPY_RPC = "https://ppy.pw/ppy-rpc"
+const XLAYER_CHAIN_ID = 196
+const XLAYER_RPC = "https://rpc.xlayer.tech"
 
 let remoteProvider: Eip1193 | null = null
 let remoteKind: WalletKind | "" = ""
@@ -67,7 +67,7 @@ async function metamaskSdk() {
   const MetaMaskSDK = mod.MetaMaskSDK ?? mod.default
   const noop = () => ({ mount() {}, unmount() {} })
   mmSdk = new MetaMaskSDK({
-    dappMetadata: { name: "盘盘羊 PPY", url: location.origin },
+    dappMetadata: { name: "PPY on X Layer", url: location.origin },
     checkInstallationImmediately: false,
     injectProvider: false,
     useDeeplink: false,
@@ -97,7 +97,7 @@ function wrapOkx(up: any): Eip1193 {
       if (method === "eth_chainId") {
         const chain = String(up.requestDefaultChainWithNamespace?.("eip155") ?? "")
         const id = chain.includes(":") ? chain.split(":")[1] : chain
-        return id ? "0x" + Number(id).toString(16) : "0x" + PPY_CHAIN_ID.toString(16)
+        return id ? "0x" + Number(id).toString(16) : "0x" + XLAYER_CHAIN_ID.toString(16)
       }
       return up.request({ method, params })
     },
@@ -114,7 +114,7 @@ async function okx() {
   const mod: any = await import("@okxconnect/universal-provider")
   const OKXUniversalProvider = mod.OKXUniversalProvider ?? mod.default
   okxProvider = await OKXUniversalProvider.init({
-    dappMetaData: { name: "盘盘羊 PPY", icon: location.origin + "/ppy-assets/pangu-logo.png" },
+    dappMetaData: { name: "PPY on X Layer", icon: location.origin + "/favicon.svg" },
   })
   return okxProvider
 }
@@ -123,9 +123,9 @@ function okxConnectParams() {
   return {
     namespaces: {
       eip155: {
-        chains: ["eip155:" + PPY_CHAIN_ID],
-        rpcMap: { [PPY_CHAIN_ID]: PPY_RPC },
-        defaultChain: String(PPY_CHAIN_ID),
+        chains: ["eip155:" + XLAYER_CHAIN_ID],
+        rpcMap: { [XLAYER_CHAIN_ID]: XLAYER_RPC },
+        defaultChain: String(XLAYER_CHAIN_ID),
       },
     },
     // Mobile browsers would otherwise jump to the OKX app / download page; keep the QR on screen.
@@ -141,8 +141,8 @@ async function binance() {
   const mod: any = await import("@binance/w3w-ethereum-provider")
   const BinanceProvider = mod.default ?? mod.BinanceW3WProvider
   binanceProvider = new BinanceProvider({
-    chainId: PPY_CHAIN_ID,
-    rpc: { [PPY_CHAIN_ID]: PPY_RPC },
+    chainId: XLAYER_CHAIN_ID,
+    rpc: { [XLAYER_CHAIN_ID]: XLAYER_RPC },
     showQrCodeModal: false,
     lng: "zh",
   })
