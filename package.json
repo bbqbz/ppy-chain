@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
-  "description": "PPY Post-Quantum EVM L2: ML-DSA-87 signatures, SHAKE256 addresses, BSC/EVM cross-chain bridge and relayer, CREATE2 meme launchpad, and block explorer.",
+  "description": "PPY Post-Quantum EVM L2: ML-DSA-87 signatures, SHAKE256 addresses, X Layer / EVM cross-chain bridge and relayer, CREATE2 meme launchpad, and block explorer.",
   "scripts": {
     "ppy": "tsx chain/src/index.ts --mode mldsa --port 8545 --chain-id 323820",
     "bsc": "tsx chain/src/index.ts --mode secp --port 8546 --chain-id 97",

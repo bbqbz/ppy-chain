@@ -70,7 +70,7 @@ test("BSC BNB locks, mints bBNB, burns, and releases", async () => {
       lock,
       bbnb,
       bscKey: bscRelayer.privateKey!,
-      ppy: ppyRelayer.wallet!,
+      ppyKey: ppyRelayer.privateKey!,
     })
     assert.equal(first.minted, 1)
     const balance = await read(ppy, bbnb, compiled.Bbnb.abi, "balanceOf", [ppyAlice.address])
@@ -81,7 +81,7 @@ test("BSC BNB locks, mints bBNB, burns, and releases", async () => {
       lock,
       bbnb,
       bscKey: bscRelayer.privateKey!,
-      ppy: ppyRelayer.wallet!,
+      ppyKey: ppyRelayer.privateKey!,
     })
     assert.equal(again.minted, 0)
     const bscBefore = await bsc.balanceOf(bscAlice.address)
@@ -92,7 +92,7 @@ test("BSC BNB locks, mints bBNB, burns, and releases", async () => {
       lock,
       bbnb,
       bscKey: bscRelayer.privateKey!,
-      ppy: ppyRelayer.wallet!,
+      ppyKey: ppyRelayer.privateKey!,
     })
     assert.equal(released.released, 1)
     const left = await read(ppy, bbnb, compiled.Bbnb.abi, "balanceOf", [ppyAlice.address])
@@ -104,17 +104,6 @@ test("BSC BNB locks, mints bBNB, burns, and releases", async () => {
     await ppyServer.close()
   }
 })
-
-// LaunchFactory deploys CREATE2 clones whose address must end in 7777.
-async function findSalt7777(chain: Chain, factory: string): Promise<string> {
-  const iface = new ethers.Interface(compiled.LaunchFactory.abi)
-  const raw = await chain.rpc("eth_call", [{ to: factory, data: iface.encodeFunctionData("cloneInitCodeHash", []) }, "latest"]) as string
-  const initHash = iface.decodeFunctionResult("cloneInitCodeHash", raw)[0] as string
-  for (let i = 0; ; i++) {
-    const salt = ethers.zeroPadValue(ethers.toBeHex(i), 32)
-    if (ethers.getCreate2Address(factory, salt, initHash).toLowerCase().endsWith("7777")) return salt
-  }
-}
 
 test("launchpad creates a meme, trades the curve, and graduates into the pool", async () => {
   const chain = await Chain.create({ mode: "mldsa", chainId: PPY_CHAIN_ID, blockMs: 0 })
@@ -129,7 +118,6 @@ test("launchpad creates a meme, trades the curve, and graduates into the pool", 
     "https://t.me/qdog",
     "https://x.com/qdog",
     "https://ppy.local",
-    await findSalt7777(chain, factory),
   ])
   const topic = ethers.id("Created(address,address,string,string)")
   const createdLog = created.logs.find((log) => log.topics[0] === topic)

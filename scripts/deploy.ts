@@ -2,8 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { ethers } from "ethers"
 import { artifacts } from "../contracts/compile.ts"
-import { MldsaWallet } from "../chain/src/keys.ts"
-import { BSC_DEV_KEYS } from "../chain/src/keys.ts"
+import { BSC_DEV_KEYS, PPY_DEV_KEYS } from "../chain/src/keys.ts"
 import { sendPpy, sendBsc } from "./tx.ts"
 
 const ppyRpc = process.env.PPY_RPC ?? "http://127.0.0.1:8545"
@@ -36,44 +35,40 @@ function deployData(name: string, args: unknown[] = []): string {
 await waitRpc(ppyRpc)
 await waitRpc(bscRpc)
 
-const ppyDeployer = MldsaWallet.dev("deployer")
-const ppyAlice = MldsaWallet.dev("alice")
-const ppyRelayer = MldsaWallet.dev("relayer")
+const ppyDeployer = PPY_DEV_KEYS.deployer
+const ppyAlice = PPY_DEV_KEYS.alice
+const ppyRelayer = PPY_DEV_KEYS.relayer
+const ppyBobKey = PPY_DEV_KEYS.bob
 const threshold = ethers.parseEther("20")
 
 const lockRc = await sendBsc(bscRpc, BSC_DEV_KEYS.relayer, {
   data: deployData("BnbLock", [ethers.computeAddress(BSC_DEV_KEYS.relayer)]),
 })
+const ppyRelayerAddr = ethers.computeAddress(ppyRelayer)
+const ppyDeployerAddr = ethers.computeAddress(ppyDeployer)
 const bbnbRc = await sendPpy(ppyRpc, ppyRelayer, {
-  data: deployData("Bbnb", [ppyRelayer.address]),
+  data: deployData("Bbnb", [ppyRelayerAddr]),
+})
+const pqFactoryRc = await sendPpy(ppyRpc, ppyDeployer, {
+  data: deployData("PqAccountFactory", []),
 })
 const factoryRc = await sendPpy(ppyRpc, ppyDeployer, {
   data: deployData("LaunchFactory", [threshold]),
 })
 const lock = lockRc.contractAddress!
 const bbnb = bbnbRc.contractAddress!
+const pqFactory = pqFactoryRc.contractAddress!
 const factory = factoryRc.contractAddress!
 
 const factoryIface = new ethers.Interface(compiled.LaunchFactory.abi)
 const tokenIface = new ethers.Interface(compiled.MemeToken.abi)
-const ppyBob = MldsaWallet.dev("bob")
+const ppyBob = ppyBobKey
 const ppyProvider = new ethers.JsonRpcProvider(ppyRpc)
-await sendPpy(ppyRpc, ppyAlice, { to: ppyBob.address, value: ethers.parseEther("100") })
+await sendPpy(ppyRpc, ppyAlice, { to: ethers.computeAddress(ppyBob), value: ethers.parseEther("100") })
 
 function icon(letter: string, color: string): string {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><rect width='128' height='128' rx='28' fill='${color}'/><text x='64' y='84' text-anchor='middle' font-size='64' fill='white' font-family='sans-serif'>${letter}</text></svg>`
   return "data:image/svg+xml," + encodeURIComponent(svg)
-}
-
-// Find a CREATE2 salt so the token address ends in 7777 (required by LaunchFactory).
-async function findSalt7777(): Promise<string> {
-  const raw = await ppyProvider.call({ to: factory, data: factoryIface.encodeFunctionData("cloneInitCodeHash", []) })
-  const initHash = factoryIface.decodeFunctionResult("cloneInitCodeHash", raw)[0] as string
-  for (let i = 0; ; i++) {
-    const salt = ethers.zeroPadValue(ethers.toBeHex(i), 32)
-    const predicted = ethers.getCreate2Address(factory, salt, initHash)
-    if (predicted.toLowerCase().endsWith("7777")) return salt
-  }
 }
 
 async function createToken(name: string, symbol: string, description: string, color: string): Promise<string> {
@@ -81,7 +76,6 @@ async function createToken(name: string, symbol: string, description: string, co
     to: factory,
     data: factoryIface.encodeFunctionData("createToken", [
       name, symbol, description, icon(symbol.slice(0, 1), color), "", "", "https://ppy.local",
-      await findSalt7777(),
     ]),
   })
   const topic = ethers.id("Created(address,address,string,string)")
@@ -90,7 +84,7 @@ async function createToken(name: string, symbol: string, description: string, co
   return ethers.getAddress("0x" + createdLog.topics[1].slice(-40))
 }
 
-async function buy(wallet: MldsaWallet, token: string, amount: string) {
+async function buy(wallet: string, token: string, amount: string) {
   await sendPpy(ppyRpc, wallet, {
     to: factory,
     data: factoryIface.encodeFunctionData("buy", [token]),
@@ -98,7 +92,7 @@ async function buy(wallet: MldsaWallet, token: string, amount: string) {
   })
 }
 
-async function sellFraction(wallet: MldsaWallet, token: string, numerator: bigint, denominator: bigint) {
+async function sellFraction(wallet: string, token: string, numerator: bigint, denominator: bigint) {
   const raw = await ppyProvider.call({ to: token, data: tokenIface.encodeFunctionData("balanceOf", [wallet.address]) })
   const amount = BigInt(raw) * numerator / denominator
   if (amount === 0n) return
@@ -121,7 +115,7 @@ const start = now - 48 * 3600
 await setClock(start)
 
 const specs = [
-  { name: "PPY示例币", symbol: "ROAST", description: "两天里来回成交，用来看 K 线。", color: "#c2410c", buy: 0.22, sellEvery: 2, bursts: 16 },
+  { name: "烧烤币", symbol: "ROAST", description: "两天里来回成交，用来看 K 线。", color: "#c2410c", buy: 0.22, sellEvery: 2, bursts: 16 },
   { name: "热油锅", symbol: "WOK", description: "成交来回较多。", color: "#ea580c", buy: 0.28, sellEvery: 2, bursts: 14 },
   { name: "蜜汁翅", symbol: "WING", description: "进度停在中段。", color: "#d97706", buy: 0.35, sellEvery: 4, bursts: 12 },
   { name: "辣椒猫", symbol: "CHILI", description: "快要毕业。", color: "#dc2626", buy: 0.4, sellEvery: 5, bursts: 12 },
@@ -187,11 +181,12 @@ const deployment = {
   ppyChainId: 323820,
   bscChainId: 97,
   ppySymbol: "PPY",
-  bscSymbol: "BNB",
-  wrappedSymbol: "bBNB",
+  bscSymbol: "OKB",
+  wrappedSymbol: "bOKB",
   lock,
   bbnb,
   factory,
+  pqFactory,
   graduateAt: threshold.toString(),
   sampleToken: sample,
 }
