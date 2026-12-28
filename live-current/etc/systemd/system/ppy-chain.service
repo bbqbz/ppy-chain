@@ -1,0 +1,16 @@
+[Unit]
+Description=PPY on X Layer PQ devnet (ML-DSA-65, Chain ID 196)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ppy
+Environment=NODE_ENV=production
+EnvironmentFile=-/etc/ppy-credit.env
+ExecStart=/usr/local/bin/node /opt/ppy/node_modules/tsx/dist/cli.mjs chain/src/index.ts --mode mldsa --port 8545 --chain-id 1888 --block-ms 2000 --genesis-time 1798129197
+Restart=on-failure
+RestartSec=3
+MemoryMax=400M
+
+[Install]
+WantedBy=multi-user.target

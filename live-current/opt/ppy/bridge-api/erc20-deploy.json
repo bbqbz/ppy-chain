@@ -1,0 +1,11 @@
+{
+  "tokenLock": "0xa3C5f82B8261017a076E72520bab073486945e13",
+  "tokenLockTx": "0x7cc988b5a5362af3167dc63c9804d22e5140438098e3d4966c177a6dc20dfd14",
+  "testToken": "0xC27aAb468208C7f84C9468938895b6368ED97E6C",
+  "testTokenTx": "0xf0e6f8814f179e2fc9df443556b41c92f990b58e3536dcb97aa96470d82ac390",
+  "approveTx": "0xebfae05085c9e1e43c54a7fb0c59577c0517d2d1685d3887580823d72363393d",
+  "name": "测试跨链代币",
+  "symbol": "TBRG",
+  "decimals": 18,
+  "deployer": "0x10AE1eD452BC649314508c133444f95e59fbDAC9"
+}

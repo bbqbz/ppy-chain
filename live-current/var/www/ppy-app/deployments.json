@@ -1,0 +1,14 @@
+{
+  "ppyRpc": "/ppy-rpc",
+  "bscRpc": "/bsc-rpc",
+  "ppyChainId": 1888,
+  "bscChainId": 97,
+  "ppySymbol": "OKB",
+  "bscSymbol": "OKB",
+  "wrappedSymbol": "bOKB",
+  "lock": "0x3a50698e930cC8840694dA817B64Eb450a083b89",
+  "bbnb": "0xf5f7999D2820701e3FEe81588f4cfDb49cE1bfdc",
+  "factory": "0x59A47326b0E8861B214C0AF6DBe916C90963F98e",
+  "graduateAt": "20000000000000000000",
+  "sampleToken": "0x000bE07286d4803e22a85DEB2A19969d3C1F7777"
+}

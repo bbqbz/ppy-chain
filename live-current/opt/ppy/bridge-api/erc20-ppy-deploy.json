@@ -1,0 +1,13 @@
+{
+  "officialMainnet": "0xc37e7484BccE1aee35148290a0e68B36Da77f204",
+  "tokenLock": "0xa3C5f82B8261017a076E72520bab073486945e13",
+  "testToken": "0x6885Db1b25b484B2895EB90351c86cA7A0Da0933",
+  "testTokenTx": "0x98295430b9e09bb3f466da6f78f6e1c8091f79e2861aefca8c5e204800849081",
+  "name": "盘盘羊",
+  "symbol": "ppy",
+  "decimals": 18,
+  "deployer": "0x10AE1eD452BC649314508c133444f95e59fbDAC9",
+  "alice": "0x5D3d026BffF51233a428DCC441D86F4E9CEB5f5c",
+  "aliceAmount": "1000000000000000000000000",
+  "note": "X Layer source devnet rehearsal stand-in for official PPY. Not mainnet."
+}

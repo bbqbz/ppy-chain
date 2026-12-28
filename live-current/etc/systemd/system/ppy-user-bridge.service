@@ -1,0 +1,15 @@
+[Unit]
+Description=PPY user-lock ERC-20 bridge helper (devnet rehearsal)
+After=ppy-chain.service ppy-bsc.service
+# Do not Require the protected services; just order after them when present
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ppy
+ExecStart=/usr/local/bin/node /opt/ppy/bridge-api/user-bridge-api.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=150M
+
+[Install]
+WantedBy=multi-user.target

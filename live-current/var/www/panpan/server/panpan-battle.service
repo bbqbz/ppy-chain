@@ -1,0 +1,17 @@
+[Unit]
+Description=Panpan sheep battle realtime service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/panpan/server
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment=DATA_DIR=/var/lib/panpan-battle
+ExecStart=/usr/bin/python3 /var/www/panpan/server/battle-server.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

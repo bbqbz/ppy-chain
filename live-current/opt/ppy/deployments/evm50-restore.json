@@ -1,0 +1,17 @@
+{
+  "restoredAt": "2026-12-27T09:21:20.790Z",
+  "lock": "0x3a50698e930cC8840694dA817B64Eb450a083b89",
+  "lockChain": "bsc-devnet-97",
+  "bbnb": "0xf5f7999D2820701e3FEe81588f4cfDb49cE1bfdc",
+  "bbnbTx": "0x1a9367320ec7c6b7350c1adbe70fc90733a6ede7c230313bf91982a7d43d2ed4",
+  "bbnbMatch": true,
+  "factory": "0x59A47326b0E8861B214C0AF6DBe916C90963F98e",
+  "factoryTx": "0xf88b081ecda7c3f701abd64f9cf9d8d369a5f79513af68dc0876b3dad121f6a5",
+  "factoryMatch": true,
+  "memeImpl": "0x26556160c3914Fe78a08b09CE7b1b4De8B0559a3",
+  "code": {
+    "lockBsc": 1144,
+    "bbnb": 2790,
+    "factory": 8297
+  }
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=PPY X Layer Source devnet (secp256k1)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ppy
+EnvironmentFile=/etc/ppy-bsc-dev.env
+ExecStart=/usr/local/bin/node /opt/ppy/node_modules/tsx/dist/cli.mjs chain/src/index.ts --mode secp --port 8546 --chain-id 97 --block-ms 2000
+Restart=on-failure
+RestartSec=3
+MemoryMax=260M
+
+[Install]
+WantedBy=multi-user.target
